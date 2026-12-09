@@ -1,4 +1,4 @@
-/* Ventanilla Única IIAP — demo navegable para la Oficina Asesora Jurídica.
+/* Ventanilla Única IIAP — demo navegable para Jurídica (Secretaría General).
    Todo corre en el navegador; los datos se guardan en localStorage.
    Nombres, documentos y radicados son ficticios. */
 (() => {
@@ -27,6 +27,7 @@ const ICON = {
   doc: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M8 13h8M8 17h6"/></svg>',
   lock: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   bldg: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"><path d="M3 21h18M4 10h16M12 3l9 5H3zM6 10v8M10 10v8M14 10v8M18 10v8"/></svg>',
+  org: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></svg>',
   print: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/></svg>',
 };
 
@@ -121,24 +122,54 @@ const CLASES = {
 };
 const termOf = (clase) => CLASES[clase].dias ?? CLASES[clase].defecto ?? 0;
 
+/* Estructura tomada del Plan de Control de Requisitos Legales (MGC) del IIAP:
+   macroprocesos, procesos, subprocesos y áreas responsables. Los códigos de
+   dependencia son una propuesta para la numeración de radicados: validar con
+   Archivo y Correspondencia. */
+const PROCESOS = [
+  { k: 'est', macro: 'Procesos estratégicos', desc: 'Orientan y controlan la gestión del Instituto', procs: [
+    { n: 1, nombre: 'Gestión Estratégica', deps: ['100', '110', '130', '140', '120', '150'] },
+  ] },
+  { k: 'mis', macro: 'Procesos misionales', desc: 'Cumplen el objeto del IIAP en el Chocó Biogeográfico', procs: [
+    { n: 3, nombre: 'Gestión de Relaciones', deps: ['210'] },
+    { n: 4, nombre: 'Gestión del Desarrollo', deps: ['200'] },
+    { n: 5, nombre: 'Gestión del Conocimiento e Información', deps: ['220'] },
+  ] },
+  { k: 'apo', macro: 'Procesos de apoyo', desc: 'Dan soporte administrativo, humano y tecnológico', procs: [
+    { n: 6, nombre: 'Gestión del Talento Humano', deps: ['320', '325'] },
+    { n: 7, nombre: 'Gestión Tecnológica e Informática', deps: ['380'] },
+    { n: 8, nombre: 'Gestión Administrativa y Financiera', deps: ['300', '310', '330', '340', '350', '360', '370'] },
+  ] },
+];
 const DEPS = [
-  ['100', 'Dirección General'],
-  ['110', 'Oficina Asesora Jurídica'],
-  ['120', 'Oficina de Control Interno'],
-  ['130', 'Oficina Asesora de Planeación'],
-  ['140', 'Comunicaciones'],
-  ['200', 'Subdirección de Investigaciones'],
-  ['300', 'Subdirección Administrativa y Financiera'],
-  ['310', 'Gestión Documental – Ventanilla Única'],
-  ['320', 'Talento Humano'],
-  ['330', 'Contratación'],
+  ['100', 'Dirección General', 'Direccionamiento'],
+  ['110', 'Secretaría General', 'Gestión jurídica'],
+  ['120', 'Control Interno', 'Control interno'],
+  ['130', 'Planeación', 'Planeación'],
+  ['140', 'Comunicaciones', 'Comunicaciones'],
+  ['150', 'Calidad', 'Sistema de Gestión de Calidad'],
+  ['200', 'Subdirección de Investigaciones', 'Investigación y proyectos'],
+  ['210', 'Enlaces Étnicos', 'Relación con comunidades negras e indígenas'],
+  ['220', 'Gestión del Conocimiento', 'Información, publicaciones y datos'],
+  ['300', 'Subdirección Administrativa y Financiera', 'Dirección del proceso'],
+  ['310', 'Archivo y Correspondencia', 'Ventanilla Única'],
+  ['320', 'Talento Humano', 'Gestión humana'],
+  ['325', 'Seguridad y Salud en el Trabajo', 'SST · COPASST'],
+  ['330', 'Contratos y Convenios', 'Contratación'],
+  ['340', 'Presupuesto', 'Presupuesto'],
+  ['350', 'Contabilidad', 'Contabilidad'],
+  ['360', 'Tesorería', 'Tesorero – pagador'],
+  ['370', 'Almacén', 'Bienes e inventarios'],
+  ['380', 'Sistemas', 'Tecnología e informática'],
 ];
 const depName = (c) => (DEPS.find((d) => d[0] === c) || [, '—'])[1];
+const depSub = (c) => (DEPS.find((d) => d[0] === c) || [, , ''])[2];
+const procOf = (c) => { for (const m of PROCESOS) for (const p of m.procs) if (p.deps.includes(c)) return { macro: m, proc: p }; return null; };
 
 const USERS = {
-  avalencia: { nombre: 'Andrea Valencia Córdoba', cargo: 'Profesional especializada', dep: '110' },
-  hrenteria: { nombre: 'Hernán Rentería Mosquera', cargo: 'Jefe de la Oficina Asesora Jurídica', dep: '110' },
-  cpalacios: { nombre: 'Carlos Palacios Mena', cargo: 'Técnico de Gestión Documental', dep: '310' },
+  avalencia: { nombre: 'Andrea Valencia Córdoba', cargo: 'Profesional jurídica', dep: '110' },
+  hrenteria: { nombre: 'Hernán Rentería Mosquera', cargo: 'Secretario(a) General', dep: '110' },
+  cpalacios: { nombre: 'Carlos Palacios Mena', cargo: 'Auxiliar de Archivo y Correspondencia', dep: '310' },
   direccion: { nombre: 'Dirección General', cargo: 'Director(a) General', dep: '100' },
   lhurtado: { nombre: 'Luis Hurtado Asprilla', cargo: 'Investigador', dep: '200' },
   pasprilla: { nombre: 'Paola Asprilla Murillo', cargo: 'Investigadora', dep: '200' },
@@ -147,11 +178,13 @@ const USERS = {
   rlozano: { nombre: 'Ricardo Lozano Ibargüen', cargo: 'Profesional de Control Interno', dep: '120' },
   mrivas: { nombre: 'Mónica Rivas Chaverra', cargo: 'Profesional de Comunicaciones', dep: '140' },
   ktorres: { nombre: 'Karen Torres Lloreda', cargo: 'Profesional de Talento Humano', dep: '320' },
-  hmena: { nombre: 'Héctor Mena Palacios', cargo: 'Profesional de Contratación', dep: '330' },
+  hmena: { nombre: 'Héctor Mena Palacios', cargo: 'Profesional de Contratos y Convenios', dep: '330' },
 };
+// Cada dependencia sin persona de ejemplo recibe un responsable genérico.
+DEPS.forEach(([c, n]) => { if (!Object.values(USERS).some((u) => u.dep === c)) USERS[`jefe${c}`] = { nombre: `Responsable de ${n}`, cargo: 'Líder de la dependencia', dep: c }; });
 const ROLES = [
-  ['avalencia', 'Oficina Asesora Jurídica'],
-  ['cpalacios', 'Ventanilla Única'],
+  ['avalencia', 'Secretaría General · Jurídica'],
+  ['cpalacios', 'Archivo y Correspondencia'],
   ['direccion', 'Dirección General (firma)'],
 ];
 const actor = (uid) => { const u = USERS[uid]; return u ? `${u.nombre} · ${depName(u.dep)}` : uid; };
@@ -159,7 +192,7 @@ const initials = (n) => n.split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]
 
 const FIRMANTES = [
   ['Dirección General', 'Director(a) General'],
-  ['Oficina Asesora Jurídica', 'Jefe de la Oficina Asesora Jurídica'],
+  ['Secretaría General', 'Secretario(a) General'],
   ['Subdirección de Investigaciones', 'Subdirector(a) de Investigaciones'],
   ['Subdirección Administrativa y Financiera', 'Subdirector(a) Administrativo(a) y Financiero(a)'],
 ];
@@ -428,8 +461,8 @@ function seed() {
       r.borrador = { plantilla: defaultTemplate(r), asunto: t.asunto, cuerpo: t.cuerpo, dest: destFrom(r), firmante: 'Dirección General', cargoFirmante: 'Director(a) General', proyecto: `${fUser.nombre} – ${depName(fUser.dep)}`, reviso: '', anexos: o.c === 'peticion_documentos' ? 'Informe técnico en PDF (84 folios); tabla de metadatos' : 'Base de datos de monitoreo (XLSX); ficha metodológica' };
       hist(r, step(Math.max(0, o.ago - 2)), r.responsable, 'Proyecto de respuesta enviado a revisión jurídica', '');
       if (o.st === 'firma') {
-        r.borrador.reviso = `${USERS.avalencia.nombre} – Oficina Asesora Jurídica`;
-        hist(r, step(Math.max(0, o.ago - 1)), 'avalencia', 'Visto bueno de la Oficina Asesora Jurídica', 'Sin observaciones. Pasa a firma de la Dirección General.');
+        r.borrador.reviso = `${USERS.avalencia.nombre} – Secretaría General`;
+        hist(r, step(Math.max(0, o.ago - 1)), 'avalencia', 'Visto bueno jurídico de la Secretaría General', 'Sin observaciones. Pasa a firma de la Dirección General.');
       }
     }
     if (o.respIn != null) salidas.push({ r, kind: 'respuesta', fecha: atTime(addBiz(day, o.respIn), 16, 5 + i), archive: o.st === 'archivado' });
@@ -443,7 +476,7 @@ function seed() {
     const plantilla = kind === 'respuesta' ? defaultTemplate(r) : kind;
     const t = tplFor(plantilla, r, extra || { fondo: 'Se da respuesta de fondo a cada uno de los puntos planteados en su solicitud, en los términos del documento adjunto, que hace parte integral de esta comunicación.' });
     const firm = kind === 'respuesta' ? FIRMANTES[0] : FIRMANTES[1];
-    const s = createSalida({ fecha, entrada: r, plantilla, asunto: t.asunto, cuerpo: t.cuerpo, dest: destFrom(r), firmante: firm[0], cargoFirmante: firm[1], proyecto: `${u.nombre} – ${depName(u.dep)}`, reviso: `${USERS.avalencia.nombre} – Oficina Asesora Jurídica`, uid: r.responsable, canal: r.remitente.email ? 'Correo electrónico' : 'Correo certificado' });
+    const s = createSalida({ fecha, entrada: r, plantilla, asunto: t.asunto, cuerpo: t.cuerpo, dest: destFrom(r), firmante: firm[0], cargoFirmante: firm[1], proyecto: `${u.nombre} – ${depName(u.dep)}`, reviso: `${USERS.avalencia.nombre} – Secretaría General`, uid: r.responsable, canal: r.remitente.email ? 'Correo electrónico' : 'Correo certificado' });
     if (kind === 'respuesta') {
       hist(r, fecha, r.responsable, 'Proyecto de respuesta aprobado y firmado', '');
       hist(r, fecha, 'direccion', `Respuesta radicada con el No. ${s.id}`, `Notificada por ${s.canalEnvio.toLowerCase()}.`);
@@ -488,13 +521,13 @@ const estadoChip = (r) => {
   const m = { radicado: 'chip-gris', asignado: 'chip-azul', tramite: 'chip-oro', revision: 'chip-oro', firma: 'chip-oro', respondido: 'chip-verde', archivado: 'chip-verde' };
   return chip(m[r.estado], estName(r.estado));
 };
-const rotulo = (txt) => `<div class="rotulo overline"><img src="assets/medallon.svg" alt="">${esc(txt)}</div>`;
+const rotulo = (txt) => `<div class="rotulo overline"><img src="assets/punto.svg" alt="">${esc(txt)}</div>`;
 const option = (v, label, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? ' selected' : ''}>${esc(label)}</option>`;
 
 function stickerHTML(r) {
   const destino = r.tipo === 'E' ? (r.dependencia ? depName(r.dependencia) : 'Por asignar') : (r.dest ? r.dest.nombre : '');
   return `<div class="sticker">
-    <div class="top"><img src="assets/iiap-emblema.webp" alt="IIAP"><div><div class="t1">INSTITUTO DE INVESTIGACIONES AMBIENTALES DEL PACÍFICO – IIAP</div><div style="font-size:9.5px">NIT 818.000.156-8 · Ventanilla Única</div></div></div>
+    <div class="top"><img src="assets/iiap-emblema-hoja.jpg" alt="IIAP"><div><div class="t1">INSTITUTO DE INVESTIGACIONES AMBIENTALES DEL PACÍFICO – IIAP</div><div style="font-size:9.5px">NIT 818.000.156-8 · Ventanilla Única</div></div></div>
     <div class="row"><span>${r.tipo === 'E' ? 'RADICADO DE ENTRADA' : 'RADICADO DE SALIDA'}</span><span>Folios: ${r.folios || 1}</span></div>
     <div class="rn">No. ${esc(r.id)}</div>
     ${barcode(r.id)}
@@ -504,37 +537,65 @@ function stickerHTML(r) {
   </div>`;
 }
 
-function letterHTML(o) {
-  const body = esc(o.cuerpo || '').replace(/\[([^\]]+)\]/g, '<span class="placeholder">[$1]</span>');
+/* Marco de página oficial: membrete y pie institucionales del IIAP.
+   En impresión, una tabla con thead/tfoot reserva el espacio del membrete en cada hoja. */
+function pageHTML(inner, { print } = {}) {
+  const top = '<img class="mb-top" src="assets/membrete-encabezado.jpg" alt="Instituto de Investigaciones Ambientales del Pacífico – IIAP · NIT 818000156-8">';
+  const foot = '<img class="mb-foot" src="assets/membrete-pie.jpg" alt="Somos investigación, somos Chocó Biogeográfico, somos IIAP. Sedes: Quibdó, Bogotá, Buenaventura, Tumaco y Guapi. www.iiap.org.co / iiap@iiap.org.co">';
+  if (print) return `<div class="letter">${top}${foot}<table class="pg"><thead><tr><td><div></div></td></tr></thead><tbody><tr><td>${inner}</td></tr></tbody><tfoot><tr><td><div></div></td></tr></tfoot></table></div>`;
+  return `<div class="letter">${top}${inner}${foot}</div>`;
+}
+const paras = (txt) => esc(txt || '').split(/\n{2,}/).map((p) => `<p>${p.replace(/\n/g, '<br>').replace(/\[([^\]]+)\]/g, '<span class="placeholder">[$1]</span>')}</p>`).join('');
+
+/** Oficio de salida con el formato institucional. */
+function letterHTML(o, opts) {
   const d = o.dest || {};
-  const destLines = [d.nombre, d.cargo, d.direccion, d.email, d.ciudad].filter(Boolean).map(esc).join('\n');
-  const numero = o.id ? `<b>No. ${esc(o.id)}</b>Fecha: ${fmtDT(o.fecha)}<br>Cód. verificación: ${esc(o.codigo)}` : `<b>Radicado: se asigna al firmar</b>Borrador · ${fmtShort(TODAY)}`;
-  const firmado = o.id ? '<div style="font-size:10px;color:#0a6944;font-weight:600">Firmado electrónicamente</div>' : '<div style="font-size:10px;color:#5e6862">[Firma pendiente]</div>';
-  return `<div class="letter">
-    <div class="lh"><img src="assets/iiap-logo-completo.webp" alt="Instituto de Investigaciones Ambientales del Pacífico – IIAP"><div class="stamp">${numero}</div></div>
-    <div class="lbody">Quibdó, ${fmtDate(o.id ? new Date(o.fecha) : TODAY)}
+  const box = o.id
+    ? `<div class="rad-box">Radicado de salida<b>No. ${esc(o.id)}</b>${barcode(o.id)}${fmtDT(o.fecha)} · Cód. ${esc(o.codigo)}</div>`
+    : `<div class="rad-box draft">Proyecto de respuesta<b>Sin radicar</b>El número se asigna al firmar</div>`;
+  const destino = [d.cargo, d.direccion, d.email, d.ciudad].filter(Boolean).map(esc).join('<br>');
+  const firma = o.id
+    ? `<div class="e-sign"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M5 12l5 5 9-10"/></svg>Firmado electrónicamente · ${fmtDT(o.fecha)}</div>`
+    : '<div class="pend">Espacio para la firma</div>';
+  const inner = `${box}
+    <p>Quibdó, ${fmtDate(o.id ? new Date(o.fecha) : TODAY)}</p>
+    <div class="dest">${d.tratamiento ? `${esc(d.tratamiento)}<br>` : ''}<span class="n">${esc(d.nombre || '')}</span>${destino ? `<br>${destino}` : ''}</div>
+    <div class="asunto"><b>Asunto:</b> ${esc(o.asunto || '')}</div>
+    <div class="just">${paras(o.cuerpo)}</div>
+    <p style="margin-top:12px">Cordialmente,</p>
+    <div class="firma">${firma}<br><span class="nm">${esc(o.cargoFirmante || '')}</span><br>${esc(o.firmante || '')}<br>Instituto de Investigaciones Ambientales del Pacífico – IIAP</div>
+    <div class="meta">${o.anexos ? `Anexos: ${esc(o.anexos)}<br>` : ''}${o.copia ? `Copia: ${esc(o.copia)}<br>` : ''}Proyectó: ${esc(o.proyecto || '')}${o.reviso ? `<br>Revisó: ${esc(o.reviso)}` : ''}</div>`;
+  return pageHTML(inner, opts);
+}
 
-${destLines}
-
-<span class="asunto">Asunto: ${esc(o.asunto || '')}</span>
-
-${body}
-
-Cordialmente,
-
-
-${firmado}<b>${esc(o.firmante || '')}</b>
-${esc(o.cargoFirmante || '')}
-Instituto de Investigaciones Ambientales del Pacífico – IIAP
-${o.anexos ? `\n<span style="font-size:9.5px">Anexos: ${esc(o.anexos)}</span>` : ''}
-<span style="font-size:9.5px">Proyectó: ${esc(o.proyecto || '')}${o.reviso ? `\nRevisó: ${esc(o.reviso)}` : ''}</span></div>
-    <div class="lfoot"><div class="greca"></div>Instituto de Investigaciones Ambientales del Pacífico "John von Neumann" – IIAP · NIT 818.000.156-8<br>Sede principal: Cra 7 N° 29-57, B/ César Conto, Quibdó, Chocó · www.iiap.org.co · iiap@iiap.org.co</div>
-  </div>`;
+/** Constancia de radicación para el peticionario, con la tabla de datos del formato institucional. */
+function constanciaHTML(r, opts) {
+  const c = CLASES[r.clase]; const m = r.remitente;
+  const row = (k, v) => `<tr><td>${k}</td><td>${v}</td></tr>`;
+  const inner = `<div class="rad-box">Radicado de entrada<b>No. ${esc(r.id)}</b>${barcode(r.id)}${fmtDT(r.fecha)} · Cód. ${esc(r.codigo)}</div>
+    <div class="doc-title">CONSTANCIA DE RADICACIÓN</div>
+    <div class="doc-sub">${esc(c.nombre.toUpperCase())}</div>
+    <div class="doc-sub2">Recibida por el Instituto de Investigaciones Ambientales del Pacífico – IIAP</div>
+    <div class="sec">Datos del radicado</div>
+    <table class="datos">
+      ${row('Radicado No.', `<b>${esc(r.id)}</b>`)}${row('Fecha y hora', fmtDT(r.fecha))}${row('Código de verificación', `<b>${esc(r.codigo)}</b>`)}
+      ${row('Remitente', `${esc(m.nombre)}${m.doc ? `, ${esc(m.docTipo)} ${esc(m.doc)}` : ''}`)}${row('Canal de recepción', esc(r.canal))}
+      ${row('Asunto', esc(r.asunto))}${row('Folios y anexos', `${r.folios} folio(s)${r.anexos.length ? ` · ${esc(r.anexos.join(', '))}` : ''}`)}
+      ${row('Dependencia que tramita', r.dependencia ? esc(depName(r.dependencia)) : 'En asignación')}
+      ${row('Plazo máximo de respuesta', r.vence ? `<b>${cap(fmtLong(r.vence))}</b> (${plural(r.terminoDias, 'día hábil', 'días hábiles')})` : 'No aplica')}
+    </table>
+    <div class="sec">Término de respuesta</div>
+    <div class="just"><p>${r.vence ? `De conformidad con ${esc(c.norma)}, su solicitud será resuelta a más tardar el ${fmtLong(r.vence)}. El término se cuenta en días hábiles a partir del día siguiente a la radicación.` : 'Esta comunicación no genera un término legal de respuesta.'} Si se requiere información adicional o un plazo mayor, se le informará por escrito antes del vencimiento.</p></div>
+    <div class="sec">Consulta del estado</div>
+    <div class="just"><p>Consulte el avance de su trámite en www.iiap.org.co › Ventanilla Única, con el número de radicado y el código de verificación. Las comunicaciones se enviarán a ${esc(m.email || m.dir || 'la dirección registrada')}${r.notifElectronica ? ', medio que usted autorizó para notificaciones electrónicas (art. 56 de la Ley 1437 de 2011)' : ''}.</p>
+    <p>Sus datos personales serán tratados conforme a la Ley 1581 de 2012 y la política de tratamiento de datos del IIAP.</p></div>
+    <div class="firma"><div class="pend">Recibido por</div><span class="nm">Archivo y Correspondencia</span><br>Ventanilla Única · Subdirección Administrativa y Financiera</div>`;
+  return pageHTML(inner, opts);
 }
 
 function scannedHTML(r) {
   const m = r.remitente;
-  return `<div class="letter" style="background:#fbfaf6;filter:grayscale(.15)">
+  return `<div class="letter scan">
     <div style="display:flex;justify-content:flex-end">${stickerHTML(r).replace('class="sticker"', 'class="sticker" style="transform:scale(.82);transform-origin:top right;margin-bottom:-30px"')}</div>
     <div class="lbody" style="font-family:Georgia,serif;font-size:12px;line-height:18px">${esc((m.municipio || 'Quibdó').split(',')[0])}, ${fmtDate(new Date(r.fecha))}
 
@@ -612,6 +673,7 @@ const NAV = [
   ['radicar', 'Radicar entrada', ICON.in],
   ['bandeja', 'Bandeja', ICON.inbox],
   ['salida', 'Radicar salida', ICON.out],
+  ['dependencias', 'Dependencias', ICON.org],
   ['terminos', 'Términos legales', ICON.scale],
   ['reportes', 'Reportes', ICON.chart],
   ['consulta', 'Consulta ciudadana', ICON.person],
@@ -622,7 +684,7 @@ function shell() {
   $('#app').innerHTML = `
   <a class="sr-only" href="#main">Saltar al contenido</a>
   <section class="gov-banner" aria-label="Sistema oficial">
-    <div class="wrap"><img src="assets/medallon.svg" alt=""><span>Sistema oficial del Instituto de Investigaciones Ambientales del Pacífico – IIAP</span>
+    <div class="wrap"><img src="assets/punto.svg" alt=""><span>Sistema oficial del Instituto de Investigaciones Ambientales del Pacífico – IIAP</span>
       <button id="gov-toggle" aria-expanded="false">Así sabe que es un sistema oficial</button>
       <span class="demo-pill">DEMO · DATOS FICTICIOS</span></div>
   </section>
@@ -633,8 +695,9 @@ function shell() {
     </div>
   </section>
   <header class="site-header">
+    <img class="ondas" src="assets/ondas.jpg" alt="" aria-hidden="true">
     <div class="wrap">
-      <a class="brand" href="#/inicio"><img src="assets/iiap-logo-completo.webp" alt="Instituto de Investigaciones Ambientales del Pacífico – IIAP"><div class="brand-text"><div class="name">Ventanilla Única</div><div class="sub">Correspondencia, radicación y derechos de petición</div></div></a>
+      <a class="brand" href="#/inicio"><img src="assets/iiap-logo-horizontal.jpg" alt="Instituto de Investigaciones Ambientales del Pacífico – IIAP"><div class="brand-text"><div class="name">Ventanilla Única</div><div class="sub">Correspondencia, radicación y derechos de petición</div></div></a>
       <div class="header-tools">
         <form class="search" id="gsearch" role="search"><label class="sr-only" for="gq">Buscar radicado</label><input id="gq" placeholder="Buscar radicado, remitente o asunto"><button aria-label="Buscar">${ICON.search}</button></form>
         <div class="user-chip" data-tour="rol"><div class="avatar" aria-hidden="true">${initials(u.nombre)}</div><div><div class="who">${esc(u.nombre)}</div><label class="sr-only" for="role">Perfil</label><select id="role">${ROLES.map(([id, n]) => option(id, n, db.user)).join('')}</select></div></div>
@@ -646,11 +709,11 @@ function shell() {
   <footer class="site-footer">
     <div class="greca" aria-hidden="true"></div>
     <div class="wrap">
-      <div class="logo-card"><img src="assets/iiap-logo-completo.webp" alt="IIAP"></div>
+      <div class="logo-card"><img src="assets/iiap-logo-horizontal.jpg" alt="Instituto de Investigaciones Ambientales del Pacífico – IIAP"></div>
       <div><div class="lema">Somos investigación, somos Chocó Biogeográfico, somos IIAP</div><p class="mt-2" style="margin-bottom:0">Instituto de Investigaciones Ambientales del Pacífico "John von Neumann" – IIAP · NIT 818.000.156-8<br>Sede principal: Cra 7 N° 29-57, B/ César Conto, Quibdó, Chocó</p></div>
       <div><b>Canales de atención</b><br><a href="https://www.iiap.org.co" target="_blank" rel="noopener">www.iiap.org.co</a> · iiap@iiap.org.co<br>Horario de radicación: lunes a viernes, días hábiles.<br>Política de tratamiento de datos personales (Ley 1581 de 2012).</div>
     </div>
-    <div class="legal"><div class="wrap"><span>Demo de presentación para la Oficina Asesora Jurídica · Todos los nombres, documentos y radicados son ficticios · Estructura de dependencias y TRD de ejemplo.</span><button id="reset">Restablecer demo</button></div></div>
+    <div class="legal"><div class="wrap"><span>Demo de presentación para Jurídica – Secretaría General · Todos los nombres, documentos y radicados son ficticios · Estructura de dependencias y TRD de ejemplo.</span><button id="reset">Restablecer demo</button></div></div>
   </footer>`;
   $('#gov-toggle').onclick = (e) => { const d = $('#gov-detail'); d.hidden = !d.hidden; e.target.setAttribute('aria-expanded', String(!d.hidden)); };
   $('#role').onchange = (e) => { db.user = e.target.value; save(); shell(); render(); toast(`Perfil: ${ROLES.find((r) => r[0] === db.user)[1]}`); };
@@ -665,7 +728,7 @@ function shell() {
 function renderNav(view) {
   const active = view === 'exp' ? 'bandeja' : view;
   $('#navwrap').innerHTML = NAV.map(([k, n, ic]) => `<a href="#/${k}" class="${active === k ? 'active' : ''}"${active === k ? ' aria-current="page"' : ''}>${ic}${n}</a>`).join('')
-    + `<span class="spacer"></span><button class="tour-btn" id="tourbtn">${ICON.play}Recorrido guiado</button>`;
+    + `<span class="spacer"></span><button class="tour-btn" id="tourbtn" title="Recorrido guiado">${ICON.play}Recorrido</button>`;
   $('#tourbtn').onclick = () => startTour();
 }
 
@@ -675,7 +738,7 @@ function render() {
   if (r.view !== 'salida') comp = null;
   renderNav(r.view);
   const main = $('#main');
-  const V = { inicio: viewInicio, radicar: viewRadicar, bandeja: viewBandeja, exp: viewExp, salida: viewSalida, terminos: viewTerminos, reportes: viewReportes, consulta: viewConsulta };
+  const V = { dependencias: viewDependencias, inicio: viewInicio, radicar: viewRadicar, bandeja: viewBandeja, exp: viewExp, salida: viewSalida, terminos: viewTerminos, reportes: viewReportes, consulta: viewConsulta };
   (V[r.view] || viewInicio)(main, r);
   applyTour();
 }
@@ -716,7 +779,7 @@ function viewInicio(main) {
   const mes = st.E.filter((r) => inPeriod(r.fecha, 'mes'));
   const hoy = st.E.filter((r) => ymd(new Date(r.fecha)) === ymd(TODAY));
   const att = attentionFor(db.user);
-  const roleTitle = { avalencia: 'Bandeja de la Oficina Asesora Jurídica', cpalacios: 'Radicados pendientes de asignar', direccion: 'Comunicaciones listas para su firma' }[db.user];
+  const roleTitle = { avalencia: 'Bandeja jurídica de la Secretaría General', cpalacios: 'Radicados pendientes de asignar', direccion: 'Comunicaciones listas para su firma' }[db.user];
   const byTipo = {};
   st.E.filter((r) => inPeriod(r.fecha, 'trim')).forEach((r) => { byTipo[r.clase] = (byTipo[r.clase] || 0) + 1; });
   const tipos = Object.entries(byTipo).sort((a, b) => b[1] - a[1]);
@@ -944,13 +1007,16 @@ function viewRadicarOk(main) {
     </div>
     <div class="divider" style="margin:0"></div>
     <div class="card-body grid g-2" style="align-items:start">
-      <div>${rotulo('Rótulo para el documento físico')}<p class="body-s muted">Imprímalo y péguelo en el primer folio. El código de barras identifica el radicado en el archivo.</p>${stickerHTML(r)}</div>
+      <div>${rotulo('Rótulo para el documento físico')}<p class="body-s muted">Imprímalo y péguelo en el primer folio. El código de barras identifica el radicado en el archivo.</p>${stickerHTML(r)}
+        <div class="mt-6">${rotulo('Constancia para el peticionario')}<p class="body-s muted">Documento oficial con el membrete del IIAP, el plazo de respuesta y el código para consultar el estado.</p>
+        <div class="letter-shell" style="max-height:520px">${constanciaHTML(r)}</div></div></div>
       <div class="stack">
         <div class="recuadro">${rotulo('Constancia para el peticionario')}<p>Se envió al correo ${esc(r.remitente.email || 'registrado')} la constancia de radicación con el número <b>${r.id}</b> y el código de verificación <b>${r.codigo}</b>, con los que puede consultar el estado de su trámite en el portal.</p></div>
-        <div class="flex wrap-gap"><button class="btn btn-secondary" id="ok-print">${ICON.print}Imprimir rótulo</button><a class="btn btn-primary" href="#/exp/${r.id}">Ver expediente</a><button class="btn btn-text" id="ok-new">Radicar otra comunicación</button></div>
+        <div class="flex wrap-gap"><button class="btn btn-secondary" id="ok-print">${ICON.print}Imprimir rótulo</button><button class="btn btn-secondary" id="ok-const">${ICON.print}Imprimir constancia</button><a class="btn btn-primary" href="#/exp/${r.id}">Ver expediente</a><button class="btn btn-text" id="ok-new">Radicar otra comunicación</button></div>
       </div>
     </div></div></div>`;
   $('#ok-print').onclick = () => printHTML(stickerHTML(r));
+  $('#ok-const').onclick = () => printHTML(constanciaHTML(r, { print: true }));
   $('#ok-new').onclick = () => { wiz = newWiz(); render(); };
 }
 
@@ -1106,6 +1172,7 @@ function viewExp(main, rt) {
 
         <section class="card"><div class="card-head">${rotulo('Documentos')}</div><div class="card-body" style="padding:0">
           <table class="data"><tbody>
+            <tr class="clickable" data-doc="constancia"><td style="width:36px;color:var(--verde-iiap)">${ICON.doc}</td><td><b>Constancia de radicación</b><div class="muted">Enviada al peticionario · formato institucional</div></td><td class="num"><span class="btn btn-text btn-sm">Ver</span></td></tr>
             <tr class="clickable" data-doc="principal"><td style="width:36px;color:var(--verde-iiap)">${ICON.doc}</td><td><b>Documento principal (digitalizado)</b><div class="muted">${plural(r.folios, 'folio', 'folios')} · PDF</div></td><td class="num"><span class="btn btn-text btn-sm">Ver</span></td></tr>
             ${r.anexos.map((a) => `<tr><td style="color:var(--ink-muted)">${ICON.doc}</td><td>${esc(a)}<div class="muted">Anexo · PDF</div></td><td></td></tr>`).join('')}
             ${salidas.map((x) => `<tr class="clickable" data-go="#/exp/${x.id}"><td style="color:var(--verde-iiap)">${ICON.out}</td><td><b>${x.id}</b> · ${esc(TEMPLATES[x.plantilla] ? TEMPLATES[x.plantilla].nombre : 'Comunicación')}<div class="muted">${fmtDT(x.fecha)} · Firmó ${esc(x.firmante)}</div></td><td class="num"><span class="btn btn-text btn-sm">Abrir</span></td></tr>`).join('')}
@@ -1129,7 +1196,8 @@ function viewExp(main, rt) {
   $('#x-sticker').onclick = () => printHTML(stickerHTML(r));
   $$('[data-go]', main).forEach((el) => el.onclick = () => go(el.dataset.go));
   $$('[data-doc]', main).forEach((el) => el.onclick = () => {
-    if (el.dataset.doc === 'principal') openModal({ title: 'Documento principal', sub: `${r.id} · imagen digitalizada`, wide: true, body: `<div class="letter-shell">${scannedHTML(r)}</div>` });
+    if (el.dataset.doc === 'constancia') openModal({ title: 'Constancia de radicación', sub: r.id, wide: true, body: `<div class="letter-shell">${constanciaHTML(r)}</div>`, foot: `<button class="btn btn-secondary" id="m-pc">${ICON.print}Imprimir</button><button class="btn btn-primary" data-close>Cerrar</button>`, onMount: (m) => $('#m-pc', m).onclick = () => printHTML(constanciaHTML(r, { print: true })) });
+    else if (el.dataset.doc === 'principal') openModal({ title: 'Documento principal', sub: `${r.id} · imagen digitalizada`, wide: true, body: `<div class="letter-shell">${scannedHTML(r)}</div>` });
     else openModal({ title: 'Proyecto de respuesta', sub: 'Borrador en revisión', wide: true, body: `<div class="letter-shell">${letterHTML(r.borrador)}</div>`, foot: `<a class="btn btn-secondary" href="#/salida?resp=${r.id}" data-close>Editar</a><button class="btn btn-primary" data-close>Cerrar</button>` });
   });
   $$('[data-act]', main).forEach((b) => b.onclick = () => ACTIONS[b.dataset.act](r));
@@ -1153,7 +1221,7 @@ function viewExpSalida(main, r) {
       </aside>
     </div></div>`;
   $('#s-st').onclick = () => printHTML(stickerHTML(r));
-  $('#s-pr').onclick = () => printHTML(letterHTML(r));
+  $('#s-pr').onclick = () => printHTML(letterHTML(r, { print: true }));
 }
 
 // ----------------------------- Acciones -------------------------------
@@ -1185,7 +1253,7 @@ const ACTIONS = {
       foot: '<button class="btn btn-text" data-close>Cancelar</button><button class="btn btn-primary" id="m-ok">Aprobar y enviar a firma</button>',
       onMount: (el) => $('#m-ok', el).onclick = () => {
         r.borrador.reviso = `${USERS[db.user].nombre} – ${depName(USERS[db.user].dep)}`; r.estado = 'firma';
-        hist(r, nowISO(), db.user, 'Visto bueno de la Oficina Asesora Jurídica', $('#m-obs', el).value || 'Sin observaciones.');
+        hist(r, nowISO(), db.user, 'Visto bueno jurídico de la Secretaría General', $('#m-obs', el).value || 'Sin observaciones.');
         commit(r, 'Proyecto aprobado. Pasa a firma');
       } });
   },
@@ -1327,7 +1395,7 @@ function viewSalida(main, rt) {
   $$('[data-c]', main).forEach((el) => el.oninput = () => { const k = el.dataset.c; if (k.startsWith('dest.')) c.dest[k.slice(5)] = el.value; else c[k] = el.value; prev(); });
   $('#c-tpl').onchange = (e) => { const t = tplFor(e.target.value, r); c.plantilla = e.target.value; c.asunto = t.asunto; c.cuerpo = t.cuerpo; viewSalida(main, rt); };
   $('#c-firm').onchange = (e) => { const f = FIRMANTES.find((x) => x[0] === e.target.value); c.firmante = f[0]; c.cargoFirmante = f[1]; prev(); };
-  $('#c-print').onclick = () => printHTML(letterHTML(c));
+  $('#c-print').onclick = () => printHTML(letterHTML(c, { print: true }));
   if ($('#c-send')) $('#c-send').onclick = () => {
     if ((c.cuerpo.match(/\[[^\]]+\]/g) || []).length) { toast('Complete los campos entre corchetes antes de enviar'); $('#c-cuerpo').focus(); return; }
     const { key: _k, ...b } = c; r.borrador = b; r.borrador.reviso = '';
@@ -1341,6 +1409,49 @@ function viewSalida(main, rt) {
     const s = createSalida({ fecha: nowISO(), entrada: null, plantilla: c.plantilla, asunto: c.asunto, cuerpo: c.cuerpo, dest: { ...c.dest }, firmante: c.firmante, cargoFirmante: c.cargoFirmante, proyecto: c.proyecto, anexos: c.anexos, uid: db.user, canal: c.dest.email ? 'Correo electrónico' : 'Correo certificado' });
     save(); comp = null; go(`#/exp/${s.id}`); toast(`Salida radicada: ${s.id}`);
   };
+}
+
+// ======================================================================
+// Vista: Dependencias y mapa de procesos
+// ======================================================================
+/* Normas del Plan de Control de Requisitos Legales que rigen la correspondencia y las PQRSD. */
+const NORMAS = [
+  ['Constitución Política, art. 23', 'Derecho fundamental de petición', 'Asamblea Nacional Constituyente', 'Todos los procesos'],
+  ['Ley 1437 de 2011', 'Código de Procedimiento Administrativo y de lo Contencioso Administrativo', 'Congreso de la República', 'Todos los procesos'],
+  ['Ley 1755 de 2015', 'Regula el derecho de petición: alcances, plazos de respuesta y procedimiento', 'Congreso de la República', 'Secretaría General'],
+  ['Decreto 1166 de 2016', 'Presentación, tratamiento y radicación de peticiones verbales', 'Presidencia de la República', 'Secretaría General'],
+  ['Ley 1474 de 2011', 'Estatuto anticorrupción: dependencia de quejas y reclamos e informe de PQRS', 'Congreso de la República', 'Todos los procesos'],
+  ['Decreto 648 de 2017, art. 2.2.21.4.9', 'Control Interno verifica las PQRS recibidas y atendidas, y la calidad de las respuestas', 'Función Pública', 'Control Interno'],
+  ['Ley 1712 de 2014', 'Transparencia y acceso a la información pública', 'Congreso de la República', 'Todos los procesos'],
+  ['Ley 1581 de 2012 y Decreto 1377 de 2013', 'Protección de datos personales y autorización del titular', 'Congreso · Presidencia', 'Todos los empleados'],
+  ['Decreto 019 de 2012', 'Supresión de trámites innecesarios', 'Presidencia de la República', 'Todos los procesos'],
+  ['Ley 594 de 2000', 'Ley General de Archivos', 'Congreso de la República', 'Archivo'],
+  ['Decreto 2609 de 2012', 'Gestión documental en entidades públicas y privadas', 'Presidencia de la República', 'Archivo'],
+  ['Decreto 1081 de 2015', 'Registro y archivo de documentos electrónicos', 'Presidencia de la República', 'Archivo'],
+  ['Acuerdo 005 de 2013', 'Clasificación, ordenación y descripción de archivos', 'Archivo General de la Nación', 'Archivo'],
+  ['Acuerdo 003 de 2015', 'Gestión de documentos electrónicos', 'Archivo General de la Nación', 'Archivo'],
+  ['Circular 003 de 2015', 'Elaboración de Tablas de Retención Documental', 'Archivo General de la Nación', 'Archivo'],
+  ['Acuerdo 004 de 2019', 'Elaboración, aprobación y convalidación de TRD y TVD', 'Archivo General de la Nación', 'Archivo'],
+  ['Acuerdo 001 de 2024', 'Acuerdo Único de la Función Archivística', 'Archivo General de la Nación', 'Archivo'],
+];
+function viewDependencias(main) {
+  const E = db.radicados.filter((r) => r.tipo === 'E');
+  const cnt = (c) => { const L = E.filter((r) => r.dependencia === c); return { open: L.filter(isOpen).length, venc: L.filter((r) => isOpen(r) && sem(r).k === 'vencido').length, pv: L.filter((r) => isOpen(r) && sem(r).k === 'porvencer').length }; };
+  const depRow = (c) => { const k = cnt(c); return `<li><a href="#/bandeja?f=abiertos&d=${c}"><span class="cod">${c}</span><span>${esc(depName(c))}<span class="sub">${esc(depSub(c))}</span></span><span>${k.venc ? chip('chip-rojo nodot', k.venc) : k.pv ? chip('chip-oro nodot', k.pv) : ''} ${k.open ? chip('chip-gris nodot', `${k.open} ${k.open === 1 ? "abierto" : "abiertos"}`) : '<span class="caption">Al día</span>'}</span></a></li>`; };
+  main.innerHTML = `<div class="page">
+    <div class="page-head"><div><h1 class="h1">Dependencias y mapa de procesos</h1><p class="lead">Estructura tomada del Plan de Control de Requisitos Legales del IIAP. Cada dependencia muestra sus radicados abiertos; un clic abre su bandeja.</p></div>
+      <div class="actions"><span class="chip chip-rojo nodot">Vencidos</span><span class="chip chip-oro nodot">Por vencer</span><span class="chip chip-gris nodot">Abiertos</span></div></div>
+    <div class="mapa" data-tour="mapa">
+      <div class="lado"><span>Ciudadanía, comunidades y partes interesadas</span></div>
+      <div class="bandas">${PROCESOS.map((m) => `<section class="banda ${m.k}"><div class="banda-head"><span class="overline">${esc(m.macro)}</span><span class="desc">${esc(m.desc)}</span></div>
+        <div class="banda-body">${m.procs.map((p) => `<div class="proc"><div class="proc-head"><span class="proc-num">${p.n}</span><span class="proc-name">${esc(p.nombre)}</span></div><ul>${p.deps.map(depRow).join('')}</ul></div>`).join('')}</div></section>`).join('')}</div>
+      <div class="lado der"><span>Respuesta oportuna y de fondo</span></div>
+    </div>
+    <section class="card mt-8"><div class="card-head">${rotulo('Marco normativo de la correspondencia y las PQRSD')}<span class="right norma-src">Fuente: Plan de Control de Requisitos Legales (MGC)</span></div>
+      <div class="table-wrap"><table class="data"><thead><tr><th>Norma</th><th>Tema</th><th>Entidad que emite</th><th>Responsable en el IIAP</th></tr></thead>
+      <tbody>${NORMAS.map(([n, t, e, r]) => `<tr><td><b>${esc(n)}</b></td><td>${esc(t)}</td><td class="muted">${esc(e)}</td><td>${esc(r)}</td></tr>`).join('')}</tbody></table></div></section>
+    <div class="recuadro mt-6">${rotulo('Por validar')}<p class="body-s">Los códigos de dependencia (100, 110, 310…) son una propuesta para numerar radicados y armar la TRD. El proceso 2 no aparece en la matriz; confirme el mapa de procesos vigente con Calidad y Planeación.</p></div>
+  </div>`;
 }
 
 // ======================================================================
@@ -1476,7 +1587,7 @@ function viewConsulta(main, rt) {
     <div class="recuadro mt-8">${rotulo('Para la demostración')}<p class="body-s">Pruebe con estos radicados de ejemplo: ${examples.map((e) => `<a href="#/consulta?n=${e.id}&c=${e.codigo}">${e.id} (código ${e.codigo})</a>`).join(' · ')}.</p></div>
   </div>`;
   $('#pform').onsubmit = (e) => { e.preventDefault(); go(`#/consulta?n=${encodeURIComponent($('#p-n').value.trim())}&c=${encodeURIComponent($('#p-c').value.trim())}`); };
-  if ($('#p-resp')) $('#p-resp').onclick = () => { const s = byId(r.respuestaId); openModal({ title: `Respuesta ${s.id}`, wide: true, body: `<div class="letter-shell">${letterHTML(s)}</div>`, foot: `<button class="btn btn-secondary" id="p-pr">${ICON.print}Imprimir</button><button class="btn btn-primary" data-close>Cerrar</button>`, onMount: (el) => $('#p-pr', el).onclick = () => printHTML(letterHTML(s)) }); };
+  if ($('#p-resp')) $('#p-resp').onclick = () => { const s = byId(r.respuestaId); openModal({ title: `Respuesta ${s.id}`, wide: true, body: `<div class="letter-shell">${letterHTML(s)}</div>`, foot: `<button class="btn btn-secondary" id="p-pr">${ICON.print}Imprimir</button><button class="btn btn-primary" data-close>Cerrar</button>`, onMount: (el) => $('#p-pr', el).onclick = () => printHTML(letterHTML(s, { print: true })) }); };
 }
 
 // ======================================================================
@@ -1495,6 +1606,7 @@ const TOUR = () => [
   { r: () => `#/exp/${db.ref.tutela}`, s: 'traza', t: 'Trazabilidad completa', p: ['Quién hizo qué y cuándo, en orden. Es la prueba del trámite ante un juez o un ente de control.'] },
   { r: () => `#/salida?resp=${db.ref.vencida}`, s: 'composer', t: 'La respuesta se redacta aquí', p: ['A diferencia de Orfeo, no hay que descargar plantillas de Word ni combinar campos: el oficio se escribe sobre plantillas jurídicas con el membrete del IIAP y se ve en vivo.', 'Los textos entre [corchetes] quedan resaltados hasta que se completen. Al firmar, el sistema asigna el número de salida.'] },
   { r: () => `#/exp/${db.ref.revision}`, s: 'termcard', t: 'Visto bueno y firma', p: ['Este proyecto espera revisión jurídica. Jurídica da el visto bueno o lo devuelve con observaciones; luego Dirección General firma con un clic y la respuesta se notifica.', 'Pruébelo: «Dar visto bueno jurídico», cambie al perfil Dirección General y firme.'] },
+  { r: '#/dependencias', s: 'mapa', t: 'Dependencias por proceso', p: ['El mapa de procesos del IIAP —estratégicos, misionales y de apoyo— con cada dependencia y su carga de radicados. Abajo, el marco normativo tomado del Plan de Control de Requisitos Legales.'] },
   { r: '#/terminos', s: 'guia', t: 'Guía y calculadora de términos', p: ['La tabla resume los términos de la Ley 1755 de 2015 y normas especiales. La calculadora da el vencimiento para cualquier fecha, con los festivos descontados.'] },
   { r: '#/reportes', s: 'rep-kpi', t: 'Informe de PQRSD', p: ['Recibidas, respondidas a tiempo y fuera de término, vencidas y tiempo promedio de respuesta, por tipo, dependencia y canal. Listo para el informe de Control Interno y la publicación de transparencia.'] },
   { r: () => `#/consulta?n=${db.ref.prorroga}&c=${byId(db.ref.prorroga).codigo}`, s: 'estado', t: 'Portal ciudadano', p: ['El peticionario consulta el estado con su número de radicado y código de verificación, sin crear cuenta, al estilo de las agencias federales de Estados Unidos. Ve la fecha máxima de respuesta y descarga la respuesta oficial.'] },
@@ -1517,7 +1629,7 @@ function applyTour() {
   const target = $(`[data-tour="${st.s}"]`);
   if (target) { target.classList.add('tour-focus'); setTimeout(() => target.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60); }
   if (!card) { card = document.createElement('div'); card.className = 'tour'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-label', 'Recorrido guiado'); document.body.appendChild(card); }
-  card.innerHTML = `<div class="tour-top"><span class="overline">Recorrido guiado</span><span class="body-s">para la Oficina Jurídica</span><button aria-label="Cerrar recorrido" id="t-x">${ICON.x}</button></div>
+  card.innerHTML = `<div class="tour-top"><span class="overline">Recorrido guiado</span><span class="body-s">para Jurídica</span><button aria-label="Cerrar recorrido" id="t-x">${ICON.x}</button></div>
     <div class="tour-progress"><span style="width:${((tourIdx + 1) / steps.length) * 100}%"></span></div>
     <div class="tour-body"><h3>${esc(st.t)}</h3>${st.p.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
     <div class="tour-foot"><span class="n">${tourIdx + 1} de ${steps.length}</span>${tourIdx > 0 ? '<button class="btn btn-text btn-sm" id="t-prev">Anterior</button>' : ''}<button class="btn btn-primary btn-sm" id="t-next">${tourIdx === steps.length - 1 ? 'Terminar' : 'Siguiente'}</button></div>`;
