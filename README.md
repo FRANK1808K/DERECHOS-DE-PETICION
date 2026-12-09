@@ -27,9 +27,11 @@ y entre a `http://localhost:8000`.
 | Dependencias | Mapa de procesos (estratégicos, misionales y de apoyo) con las dependencias del Plan de Control de Requisitos Legales, sus radicados abiertos, por vencer y vencidos, y el marco normativo de la correspondencia y las PQRSD. |
 | Términos legales | Guía de términos (Ley 1755 de 2015 y normas especiales) y calculadora de vencimientos con los festivos de Colombia. |
 | Reportes | Informe de PQRSD por tipo, dependencia y canal (Ley 1474 de 2011, art. 76; Ley 1712 de 2014). |
-| Consulta ciudadana | Portal donde el peticionario consulta el estado con su número de radicado y código de verificación. |
+| Portal ciudadano (celular) | Se abre con el código QR del tablero o con `#ciudadano`. El ciudadano radica en cuatro pasos (tipo, datos, solicitud, envío), recibe número y código al instante, consulta el estado y ve en «Mi correo» los mensajes que el Instituto le envía. |
+| Correos | Cada actuación envía un correo automático: acuse al ciudadano al radicar, aviso interno al responsable al asignar, aviso a Dirección para firma y la respuesta oficial con el oficio adjunto. Todos quedan unidos al expediente. |
+| Consulta (funcionarios) | La misma consulta del portal, vista desde la Ventanilla, con radicados de ejemplo. |
 
-Arriba a la derecha se cambia el perfil: **Secretaría General · Jurídica**, **Archivo y Correspondencia** o **Dirección General (firma)**. El botón **Recorrido** explica cada módulo en 16 pasos.
+Arriba a la derecha se cambia el perfil: **Secretaría General · Jurídica**, **Archivo y Correspondencia** o **Dirección General (firma)**. El botón **Recorrido** explica cada módulo en 18 pasos.
 
 ## Términos que calcula
 
@@ -44,6 +46,19 @@ Arriba a la derecha se cambia el perfil: **Secretaría General · Jurídica**, *
 
 Los términos corren desde el día hábil siguiente a la radicación y descuentan sábados, domingos y festivos (Ley 51 de 1983 y Semana Santa, calculados para cualquier año). **Jurídica debe validar estos términos y sus notas antes de usar el sistema en producción.**
 
+## Demostración en vivo con el celular
+
+1. En el computador o el proyector, abra el demo publicado en claude.ai, en el **Tablero**.
+2. Escanee el código QR de la tarjeta «Radique desde su celular». El celular debe tener sesión en claude.ai con acceso a la página.
+3. En el celular, radique una solicitud con su propio correo. A los pocos segundos, el computador muestra el aviso «Nueva PQRSD en línea» y el radicado entra a la bandeja con su término calculado.
+4. En el celular, abra **Mi correo**: allí está el acuse con el número, el código y la fecha límite.
+5. En el computador, asigne, proyecte la respuesta, dé el visto bueno y fírmela como Dirección General. La respuesta llega al «Mi correo» del celular, con el oficio adjunto, y el estado cambia en **Consultar**.
+6. Para repetir la demostración, use **Borrar radicaciones en línea** en el pie de página.
+
+Cómo funciona: lo que se radica desde el portal ciudadano y todo lo que se hace con ese radicado se guarda en la base de datos compartida del artefacto, y cada pantalla abierta lo recibe al instante. Los datos de ejemplo siguen siendo locales de cada navegador. **Lo que se escriba en el portal lo pueden leer quienes tengan acceso a la página**, así que conviene usar datos de prueba. Abierto como archivo local, el demo se sincroniza solo entre pestañas del mismo navegador.
+
+Los correos son simulados: se ven en el demo pero no salen a Internet. El código ya trae, apagado, el envío real por el conector de Gmail de quien usa el demo; se enciende declarando ese conector en la página publicada.
+
 ## Guion sugerido para la presentación (10 minutos)
 
 1. **Tablero** (perfil Jurídica): mostrar el semáforo y la tutela que vence mañana.
@@ -51,16 +66,17 @@ Los términos corren desde el día hábil siguiente a la radicación y descuenta
 3. **Expediente** del nuevo radicado: «Iniciar trámite» → «Proyectar respuesta». Completar el texto entre corchetes y «Enviar a revisión jurídica».
 4. **Visto bueno**: «Dar visto bueno jurídico». Cambiar al perfil **Dirección General** y «Firmar y radicar respuesta». Mostrar el oficio con número de salida e imprimirlo: sale en hoja carta con el membrete oficial en cada página.
 5. **Actuaciones legales** en otro radicado: prórroga, requerimiento del art. 17 (término suspendido) y traslado por competencia.
-6. **Dependencias**: el mapa de procesos y la carga de cada dependencia; un clic abre su bandeja.
-7. **Consulta ciudadana** con uno de los radicados de ejemplo.
-8. **Reportes**: el informe de PQRSD listo para Control Interno.
+6. **Correos**: el recorrido de los correos automáticos de un radicado.
+7. **Dependencias**: el mapa de procesos y la carga de cada dependencia; un clic abre su bandeja.
+8. **Portal ciudadano** con uno de los radicados de ejemplo.
+9. **Reportes**: el informe de PQRSD listo para Control Interno.
 
 «Restablecer demo», en el pie de página, vuelve a los datos de ejemplo.
 
 ## Archivos
 
 - `index.html`, `app.css`, `app.js`: la aplicación.
-- `assets/`: encabezado y pie del membrete oficial (`membrete-encabezado.jpg`, `membrete-pie.jpg`), logo horizontal con NIT, emblema de la hoja, ondas del encabezado, punto de rótulo y greca.
+- `assets/`: encabezado y pie del membrete oficial (`membrete-encabezado.jpg`, `membrete-pie.jpg`), logo horizontal con NIT, emblema de la hoja, ondas del encabezado, punto de rótulo, greca y el código QR del portal ciudadano (`qr-ciudadano.png`, apunta a la página publicada).
 - `fonts/`: URW Gothic, la alternativa libre de Century Gothic que usa el sistema de diseño.
 
 ## Origen del formato y de las dependencias

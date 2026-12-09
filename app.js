@@ -27,6 +27,7 @@ const ICON = {
   doc: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M8 13h8M8 17h6"/></svg>',
   lock: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
   bldg: '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"><path d="M3 21h18M4 10h16M12 3l9 5H3zM6 10v8M10 10v8M14 10v8M18 10v8"/></svg>',
+  mail: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
   org: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></svg>',
   print: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 9V3h12v6M6 18H4v-7h16v7h-2M7 14h10v7H7z"/></svg>',
 };
@@ -228,7 +229,7 @@ const isOpen = (r) => r.tipo === 'E' && estIdx(r.estado) < estIdx('respondido');
 const KEY = 'iiap-ventanilla-demo-v1';
 let db;
 
-function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* almacenamiento no disponible */ } }
+function save() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* almacenamiento no disponible */ } pushShared(); }
 function load() {
   try { const raw = localStorage.getItem(KEY); if (raw) { const x = JSON.parse(raw); if (x && x.v === 1 && x.seedDay === ymd(TODAY)) return x; if (x && x.v === 1 && x.keep) return x; } } catch (e) { /* ignorar */ }
   return seed();
@@ -332,12 +333,13 @@ function destFrom(r) {
 /** Crea un radicado de salida. */
 function createSalida({ fecha, entrada, plantilla, asunto, cuerpo, dest, firmante, cargoFirmante, proyecto, reviso, anexos, uid, canal }) {
   const s = {
-    id: nextId('S', fecha), tipo: 'S', fecha: fecha || nowISO(), codigo: newCode(), plantilla,
+    id: entrada && entrada.web ? sharedId('S', fecha) : nextId('S', fecha), tipo: 'S', fecha: fecha || nowISO(), codigo: newCode(), plantilla,
     asunto, cuerpo, dest, firmante, cargoFirmante, proyecto, reviso: reviso || '', anexos: anexos || '',
     entradaId: entrada ? entrada.id : null, dependencia: uid ? USERS[uid].dep : '110', canalEnvio: canal || 'Correo electrónico', historial: [],
   };
   hist(s, s.fecha, uid, 'Radicado de salida generado', `Firmado por ${firmante}`);
   db.radicados.push(s);
+  if (entrada && dest && dest.email && /correo electr/i.test(s.canalEnvio)) mailSalida(s, entrada);
   return s;
 }
 
@@ -491,7 +493,9 @@ function seed() {
       hist(r, fecha, r.responsable, 'Se requirió al peticionario para completar la solicitud (art. 17)', `Oficio No. ${s.id}. El término queda suspendido.`);
     }
   });
+  db.radicados.filter((r) => r.tipo === 'E' && r.remitente.email && r.notifElectronica !== false).forEach((r) => mailAcuse(r));
   const now = nowISO();
+  (db.correos || []).forEach((m) => { if (m.f > now) m.f = now; });
   db.radicados.forEach((r) => { if (r.fecha > now) r.fecha = now; r.historial.forEach((h) => { if (h.f > now) h.f = now; }); r.historial.sort((a, b) => a.f.localeCompare(b.f)); });
   save();
   return db;
@@ -593,8 +597,17 @@ function constanciaHTML(r, opts) {
   return pageHTML(inner, opts);
 }
 
+function webFormHTML(r) {
+  const m = r.remitente;
+  const row = (k, v) => (v ? `<tr><td>${k}</td><td>${esc(v)}</td></tr>` : '');
+  return pageHTML(`<div class="doc-title">FORMULARIO WEB DE PQRSD</div><div class="doc-sub">Registro del portal ciudadano · ${fmtDT(r.fecha)}</div>
+    <div class="sec">Datos del peticionario</div><table class="datos">${row('Tipo de persona', TIPOS_PERSONA[m.tipoPersona])}${row('Nombre', m.nombre)}${row('Documento', m.doc ? `${m.docTipo} ${m.doc}` : '')}${row('Correo electrónico', m.email)}${row('Celular', m.tel)}${row('Municipio', m.municipio)}${row('Notificación electrónica', r.notifElectronica ? 'Autorizada (art. 56 de la Ley 1437 de 2011)' : 'No autorizada')}</table>
+    <div class="sec">Solicitud</div><table class="datos">${row('Tipo', CLASES[r.clase].nombre)}${row('Asunto', r.asunto)}${row('Adjuntos', r.anexos.join(', ') || 'Sin adjuntos')}</table>
+    <div class="just mt-4">${paras(r.descripcion)}</div>`);
+}
 function scannedHTML(r) {
   const m = r.remitente;
+  if (r.web) return webFormHTML(r);
   return `<div class="letter scan">
     <div style="display:flex;justify-content:flex-end">${stickerHTML(r).replace('class="sticker"', 'class="sticker" style="transform:scale(.82);transform-origin:top right;margin-bottom:-30px"')}</div>
     <div class="lbody" style="font-family:Georgia,serif;font-size:12px;line-height:18px">${esc((m.municipio || 'Quibdó').split(',')[0])}, ${fmtDate(new Date(r.fecha))}
@@ -642,11 +655,12 @@ function closeModal() { const m = $('#modal'); if (m) m.remove(); }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, href) {
   let t = $('.toast'); if (t) t.remove();
-  t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status');
-  t.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f5c300" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>${esc(msg)}`;
-  document.body.appendChild(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 3600);
+  t = document.createElement(href ? 'a' : 'div'); t.className = `toast${href ? ' link' : ''}`; t.setAttribute('role', 'status');
+  if (href) { t.href = href; t.onclick = () => t.remove(); }
+  t.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f5c300" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg><span>${esc(msg)}</span>${href ? '<b class="go">Ver</b>' : ''}`;
+  document.body.appendChild(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), href ? 8000 : 3600);
 }
 const EMBED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
 const NO_PRINT = 'La versión en línea del demo no puede imprimir. Abra index.html en el navegador para imprimir en el formato oficial.';
@@ -674,13 +688,14 @@ const go = (hash) => { if (location.hash === hash) render(); else location.hash 
 
 const NAV = [
   ['inicio', 'Tablero', ICON.home],
-  ['radicar', 'Radicar entrada', ICON.in],
+  ['radicar', 'Radicar', ICON.in],
   ['bandeja', 'Bandeja', ICON.inbox],
-  ['salida', 'Radicar salida', ICON.out],
+  ['salida', 'Salida', ICON.out],
+  ['correos', 'Correos', ICON.mail],
   ['dependencias', 'Dependencias', ICON.org],
-  ['terminos', 'Términos legales', ICON.scale],
+  ['terminos', 'Términos', ICON.scale],
   ['reportes', 'Reportes', ICON.chart],
-  ['consulta', 'Consulta ciudadana', ICON.person],
+  ['consulta', 'Portal ciudadano', ICON.person],
 ];
 
 function shell() {
@@ -717,7 +732,7 @@ function shell() {
       <div><div class="lema">Somos investigación, somos Chocó Biogeográfico, somos IIAP</div><p class="mt-2" style="margin-bottom:0">Instituto de Investigaciones Ambientales del Pacífico "John von Neumann" – IIAP · NIT 818.000.156-8<br>Sede principal: Cra 7 N° 29-57, B/ César Conto, Quibdó, Chocó</p></div>
       <div><b>Canales de atención</b><br><a href="https://www.iiap.org.co" target="_blank" rel="noopener">www.iiap.org.co</a> · iiap@iiap.org.co<br>Horario de radicación: lunes a viernes, días hábiles.<br>Política de tratamiento de datos personales (Ley 1581 de 2012).</div>
     </div>
-    <div class="legal"><div class="wrap"><span>Demo de presentación para Jurídica – Secretaría General · Todos los nombres, documentos y radicados son ficticios · Estructura de dependencias y TRD de ejemplo.</span><button id="reset">Restablecer demo</button></div></div>
+    <div class="legal"><div class="wrap"><span>Demo de presentación para Jurídica – Secretaría General · Todos los nombres, documentos y radicados son ficticios · Estructura de dependencias y TRD de ejemplo.</span><span class="legal-btns"><button id="clearweb">Borrar radicaciones en línea</button><button id="reset">Restablecer demo</button></span></div></div>
   </footer>`;
   $('#gov-toggle').onclick = (e) => { const d = $('#gov-detail'); d.hidden = !d.hidden; e.target.setAttribute('aria-expanded', String(!d.hidden)); };
   $('#role').onchange = (e) => { db.user = e.target.value; save(); shell(); render(); toast(`Perfil: ${ROLES.find((r) => r[0] === db.user)[1]}`); };
@@ -726,7 +741,8 @@ function shell() {
     const exact = db.radicados.find((r) => r.id.toLowerCase() === q.toLowerCase() || r.id.endsWith(q));
     go(exact ? `#/exp/${exact.id}` : `#/bandeja?f=todos&q=${encodeURIComponent(q)}`);
   };
-  $('#reset').onclick = () => { try { localStorage.removeItem(KEY); } catch (e) { /* ignorar */ } db = seed(); wiz = null; shell(); go('#/inicio'); toast('Demo restablecido con los datos de ejemplo'); };
+  $('#reset').onclick = () => { try { localStorage.removeItem(KEY); } catch (e) { /* ignorar */ } db = seed(); wiz = null; ['pqrsd', 'correos'].forEach((c) => mergeDocs(c, SH.last[c], false)); save(); shell(); go('#/inicio'); toast('Demo restablecido con los datos de ejemplo'); };
+  $('#clearweb').onclick = clearShared;
 }
 
 function renderNav(view) {
@@ -736,13 +752,17 @@ function renderNav(view) {
   $('#tourbtn').onclick = () => startTour();
 }
 
+let MODE_CZ = false;
 function render() {
   const r = route();
+  const cz = r.view.startsWith('ciudadano');
+  if (cz !== MODE_CZ) { MODE_CZ = cz; if (cz) { endTour(); citShell(); } else shell(); }
+  if (cz) { renderCit(r); return; }
   if (r.view !== 'radicar' && wiz && wiz.done) wiz = null;
   if (r.view !== 'salida') comp = null;
   renderNav(r.view);
   const main = $('#main');
-  const V = { dependencias: viewDependencias, inicio: viewInicio, radicar: viewRadicar, bandeja: viewBandeja, exp: viewExp, salida: viewSalida, terminos: viewTerminos, reportes: viewReportes, consulta: viewConsulta };
+  const V = { dependencias: viewDependencias, inicio: viewInicio, radicar: viewRadicar, bandeja: viewBandeja, exp: viewExp, salida: viewSalida, terminos: viewTerminos, reportes: viewReportes, consulta: viewConsulta, correos: viewCorreos };
   (V[r.view] || viewInicio)(main, r);
   applyTour();
 }
@@ -803,6 +823,7 @@ function viewInicio(main) {
       <div class="actions"><a class="btn btn-primary" href="#/radicar">${ICON.in}Radicar entrada</a><a class="btn btn-secondary" href="#/salida">${ICON.out}Radicar salida</a></div>
     </div>
 
+    ${liveCardHTML()}
     <div class="grid g-5" data-tour="kpis">
       <a class="card kpi" style="--bar:var(--verde-iiap);text-decoration:none;color:inherit" href="#/bandeja?f=todos"><div class="overline muted">Entradas del mes</div><div class="val">${mes.length}</div><div class="foot">${plural(hoy.length, 'radicado hoy', 'radicados hoy')}</div></a>
       <a class="card kpi" style="--bar:var(--verde-selva);text-decoration:none;color:inherit" href="#/bandeja?f=abiertos"><div class="overline muted">En trámite</div><div class="val">${st.open.length}</div><div class="foot">Con término legal en curso</div></a>
@@ -995,7 +1016,10 @@ function viewRadicar(main, rt) {
     r.vence = computeVence(r);
     hist(r, fecha, db.user, 'Radicado de entrada', `Canal: ${r.canal}. ${r.folios} folio(s).`);
     if (r.dependencia) hist(r, fecha, db.user, `Asignado a ${depName(r.dependencia)}`, `${r.responsable ? `Responsable: ${USERS[r.responsable].nombre}. ` : ''}${d.instrucciones}`);
-    db.radicados.push(r); save();
+    db.radicados.push(r);
+    if (r.remitente.email && r.notifElectronica) mailAcuse(r);
+    if (r.responsable) mailAsignacion(r, d.instrucciones);
+    save();
     wiz.done = r.id; viewRadicarOk(main); window.scrollTo(0, 0);
   };
 }
@@ -1183,12 +1207,13 @@ function viewExp(main, rt) {
         <section class="card"><div class="card-head">${rotulo('Documentos')}</div><div class="card-body" style="padding:0">
           <table class="data"><tbody>
             <tr class="clickable" data-doc="constancia"><td style="width:36px;color:var(--verde-iiap)">${ICON.doc}</td><td><b>Constancia de radicación</b><div class="muted">Enviada al peticionario · formato institucional</div></td><td class="num"><span class="btn btn-text btn-sm">Ver</span></td></tr>
-            <tr class="clickable" data-doc="principal"><td style="width:36px;color:var(--verde-iiap)">${ICON.doc}</td><td><b>Documento principal (digitalizado)</b><div class="muted">${plural(r.folios, 'folio', 'folios')} · PDF</div></td><td class="num"><span class="btn btn-text btn-sm">Ver</span></td></tr>
+            <tr class="clickable" data-doc="principal"><td style="width:36px;color:var(--verde-iiap)">${ICON.doc}</td><td><b>${r.web ? "Formulario web de PQRSD" : "Documento principal (digitalizado)"}</b><div class="muted">${r.web ? "Registro del portal ciudadano" : `${plural(r.folios, "folio", "folios")} · PDF`}</div></td><td class="num"><span class="btn btn-text btn-sm">Ver</span></td></tr>
             ${r.anexos.map((a) => `<tr><td style="color:var(--ink-muted)">${ICON.doc}</td><td>${esc(a)}<div class="muted">Anexo · PDF</div></td><td></td></tr>`).join('')}
             ${salidas.map((x) => `<tr class="clickable" data-go="#/exp/${x.id}"><td style="color:var(--verde-iiap)">${ICON.out}</td><td><b>${x.id}</b> · ${esc(TEMPLATES[x.plantilla] ? TEMPLATES[x.plantilla].nombre : 'Comunicación')}<div class="muted">${fmtDT(x.fecha)} · Firmó ${esc(x.firmante)}</div></td><td class="num"><span class="btn btn-text btn-sm">Abrir</span></td></tr>`).join('')}
             ${r.borrador && !resp ? `<tr class="clickable" data-doc="borrador"><td style="color:#c99c00">${ICON.doc}</td><td><b>Proyecto de respuesta</b> (borrador)<div class="muted">Proyectó ${esc(r.borrador.proyecto)}${r.borrador.reviso ? ` · Vo. Bo. ${esc(r.borrador.reviso)}` : ''}</div></td><td class="num"><span class="btn btn-text btn-sm">Ver</span></td></tr>` : ''}
           </tbody></table></div></section>
 
+        ${(() => { const ms = (db.correos || []).filter((x) => x.radicado === r.id).sort((a, b) => b.f.localeCompare(a.f)); return `<section class="card"><div class="card-head">${rotulo('Correos enviados')}<span class="right caption">Notificaciones automáticas de este radicado</span></div><div class="card-body" style="padding:0">${ms.length ? `<table class="data"><tbody>${ms.map((x) => `<tr class="clickable" data-go="#/correos?m=${x.id}"><td style="width:36px;color:var(--verde-iiap)">${ICON.mail}</td><td><b>${esc(x.asunto)}</b><div class="muted">${x.interno ? 'Interno' : 'Al ciudadano'} · ${esc(x.para)} · ${fmtDT(x.f)}${x.real && x.real.ok ? ' · enviado también por Gmail' : ''}</div></td><td class="num"><span class="btn btn-text btn-sm">Abrir</span></td></tr>`).join('')}</tbody></table>` : `<p class="body-s muted" style="padding:16px 24px;margin:0">${r.notifElectronica === false || !r.remitente.email ? 'El remitente no autorizó la notificación por correo electrónico: se notifica en físico.' : 'Aún no hay correos para este radicado.'}</p>`}</div></section>`; })()}
         <section class="card" data-tour="traza"><div class="card-head">${rotulo('Trazabilidad')}<span class="right caption">Registro inalterable de cada actuación</span></div><div class="card-body">
           <ul class="timeline">${r.historial.slice().reverse().map((h, i) => `<li class="${i === 0 ? 'first' : ''}"><span class="dot"></span><div class="when">${fmtDT(h.f)}</div><div class="what">${esc(h.t)}</div><div class="note"><span class="muted">${esc(h.a)}</span>${h.n ? ` — ${esc(h.n)}` : ''}</div></li>`).join('')}</ul>
         </div></section>
@@ -1252,6 +1277,7 @@ const ACTIONS = {
           r.dependencia = $('#m-dep', el).value; r.responsable = $('#m-usr', el).value;
           if (r.estado === 'radicado') r.estado = 'asignado';
           hist(r, nowISO(), db.user, `${reas ? 'Reasignado' : 'Asignado'} a ${depName(r.dependencia)}`, `Responsable: ${USERS[r.responsable].nombre}. ${$('#m-ins', el).value}`);
+          mailAsignacion(r, $('#m-ins', el).value.trim());
           commit(r, `Radicado ${reas ? 'reasignado' : 'asignado'} a ${depName(r.dependencia)}`);
         };
       } });
@@ -1264,6 +1290,7 @@ const ACTIONS = {
       onMount: (el) => $('#m-ok', el).onclick = () => {
         r.borrador.reviso = `${USERS[db.user].nombre} – ${depName(USERS[db.user].dep)}`; r.estado = 'firma';
         hist(r, nowISO(), db.user, 'Visto bueno jurídico de la Secretaría General', $('#m-obs', el).value || 'Sin observaciones.');
+        mailFirma(r);
         commit(r, 'Proyecto aprobado. Pasa a firma');
       } });
   },
@@ -1591,7 +1618,7 @@ function viewConsulta(main, rt) {
         <div class="field"><label for="p-n">Número de radicado</label><input class="input" id="p-n" placeholder="Ej.: ${examples[0] ? examples[0].id : '2026-E-001900'}" value="${esc(rt.params.n || '')}"></div>
         <div class="field"><label for="p-c">Código de verificación</label><input class="input" id="p-c" placeholder="5 caracteres" value="${esc(rt.params.c || '')}" style="text-transform:uppercase"></div>
         <button class="btn btn-primary btn-block">Consultar</button>
-        <div class="caption">Para radicar una nueva petición escriba a iiap@iiap.org.co o acérquese a la ventanilla de cualquier sede.</div>
+        <div class="caption" style="color:#e3f0e9">¿Primera vez? <a href="#ciudadano" style="color:#fff">Radique su solicitud en línea</a>, desde el celular o el computador.</div>
       </form></div><div class="greca-band" aria-hidden="true"></div></div>
     ${result}
     <div class="recuadro mt-8">${rotulo('Para la demostración')}<p class="body-s">Pruebe con estos radicados de ejemplo: ${examples.map((e) => `<a href="#/consulta?n=${e.id}&c=${e.codigo}">${e.id} (código ${e.codigo})</a>`).join(' · ')}.</p></div>
@@ -1601,11 +1628,479 @@ function viewConsulta(main, rt) {
 }
 
 // ======================================================================
+// Correos automáticos del sistema
+// ======================================================================
+const MAIL_FROM = 'Ventanilla Única IIAP <ventanillaunica@iiap.org.co>';
+const MAIL_SYS = 'Notificaciones Ventanilla Única <notificaciones@iiap.org.co>';
+const userMail = (uid) => `${uid}@iiap.org.co`;
+const hhmm = (iso) => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const FIRMA_VU = 'Ventanilla Única – Archivo y Correspondencia\nInstituto de Investigaciones Ambientales del Pacífico – IIAP\nCra 7 N° 29-57, B/ César Conto, Quibdó, Chocó · www.iiap.org.co';
+
+function mail(o) {
+  if (!db.correos) db.correos = [];
+  const m = {
+    id: `M${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`, f: o.f || nowISO(), de: o.interno ? MAIL_SYS : MAIL_FROM,
+    para: o.para, paraNombre: o.paraNombre || '', asunto: o.asunto, cuerpo: o.cuerpo, radicado: o.radicado, adjuntos: o.adjuntos || [], interno: !!o.interno, real: null,
+  };
+  db.correos.push(m);
+  const e = byId(o.radicado);
+  if (!m.interno && e && e.correoReal) setTimeout(() => sendReal(m), 60);
+  return m;
+}
+function mailAcuse(r) {
+  const m = r.remitente; const c = CLASES[r.clase];
+  return mail({ f: r.fecha, para: m.email, paraNombre: m.nombre, radicado: r.id, adjuntos: [{ tipo: 'constancia', id: r.id, n: `Constancia de radicación ${r.id}.pdf` }],
+    asunto: `Acuse de radicación ${r.id} – IIAP`,
+    cuerpo: `${SALUDO(m)}\n\nEl Instituto de Investigaciones Ambientales del Pacífico – IIAP recibió su solicitud «${c.corto}» el ${fmtDate(new Date(r.fecha))} a las ${hhmm(r.fecha)}, por el canal «${r.canal}».\n\nNúmero de radicado: ${r.id}\nCódigo de verificación: ${r.codigo}\nAsunto: ${r.asunto}\n${r.vence ? `Fecha máxima de respuesta: ${fmtLong(r.vence)} (${plural(r.terminoDias, 'día hábil', 'días hábiles')}, ${c.norma})\n` : ''}\nCon el número de radicado y el código de verificación puede consultar el estado de su solicitud en el portal ciudadano, sin crear una cuenta. Adjuntamos la constancia de radicación.\n\nRecibe este mensaje porque autorizó la notificación por correo electrónico (art. 56 de la Ley 1437 de 2011). No responda a este correo: para aportar información, cite el número de radicado.\n\n${FIRMA_VU}` });
+}
+function mailAsignacion(r, ins) {
+  if (!r.responsable || !USERS[r.responsable]) return null;
+  const u = USERS[r.responsable];
+  return mail({ interno: true, para: userMail(r.responsable), paraNombre: u.nombre, radicado: r.id,
+    asunto: `Se le asignó el radicado ${r.id}${r.vence ? ` · vence el ${fmtShort(r.vence)}` : ''}`,
+    cuerpo: `${u.nombre}:\n\nSe le asignó para trámite el radicado ${r.id}.\n\nTipo: ${CLASES[r.clase].nombre}\nRemitente: ${r.remitente.nombre}\nAsunto: ${r.asunto}\nDependencia: ${depName(r.dependencia)}\n${r.vence ? `Vence: ${fmtLong(r.vence)} (${CLASES[r.clase].norma})\n` : ''}${ins ? `\nInstrucciones: ${ins}\n` : ''}\nIngrese a la Ventanilla Única para ver el expediente y proyectar la respuesta.\n\nMensaje automático de la Ventanilla Única del IIAP.` });
+}
+function mailNuevaWeb(r) {
+  return mail({ interno: true, para: userMail('cpalacios'), paraNombre: USERS.cpalacios.nombre, radicado: r.id,
+    asunto: `Nueva PQRSD en línea ${r.id} pendiente de reparto`,
+    cuerpo: `Archivo y Correspondencia:\n\nEntró por el portal ciudadano una nueva solicitud.\n\nRadicado: ${r.id}\nTipo: ${CLASES[r.clase].nombre}\nPeticionario: ${r.remitente.nombre}${r.remitente.email ? ` (${r.remitente.email})` : ''}\nAsunto: ${r.asunto}\nVence: ${fmtLong(r.vence)}\n\nAsígnela a la dependencia competente desde la bandeja.\n\nMensaje automático de la Ventanilla Única del IIAP.` });
+}
+function mailFirma(r) {
+  return mail({ interno: true, para: userMail('direccion'), paraNombre: 'Dirección General', radicado: r.id,
+    asunto: `Documento pendiente de firma · respuesta al radicado ${r.id}`,
+    cuerpo: `Dirección General:\n\nLa Secretaría General dio visto bueno jurídico al proyecto de respuesta del radicado ${r.id}.\n\nPeticionario: ${r.remitente.nombre}\nAsunto: ${r.asunto}\n${r.vence ? `Vence: ${fmtLong(r.vence)}\n` : ''}\nIngrese a la Ventanilla Única para firmarlo electrónicamente.\n\nMensaje automático de la Ventanilla Única del IIAP.` });
+}
+function mailSalida(s, e) {
+  const k = /prorroga/.test(s.plantilla) ? 'prorroga' : /requer/.test(s.plantilla) ? 'requerimiento' : /traslado/.test(s.plantilla) ? 'traslado' : 'respuesta';
+  const txt = {
+    respuesta: 'Con esta comunicación damos respuesta de fondo a su solicitud.',
+    prorroga: 'Le informamos que el término para responder su solicitud se amplía, por las razones que se explican en el oficio adjunto.',
+    requerimiento: 'Para responder de fondo necesitamos que complete la información indicada en el oficio adjunto. El término para resolver queda suspendido hasta que la recibamos; tiene un mes para enviarla.',
+    traslado: 'Su solicitud corresponde a otra autoridad. La remitimos a la entidad competente, como se explica en el oficio adjunto.',
+  }[k];
+  return mail({ f: s.fecha, para: s.dest.email, paraNombre: s.dest.nombre, radicado: e.id, adjuntos: [{ tipo: 'oficio', id: s.id, n: `Oficio ${s.id}.pdf` }],
+    asunto: { respuesta: `Respuesta a su radicado ${e.id} · Oficio ${s.id}`, prorroga: `Ampliación del término de su radicado ${e.id}`, requerimiento: `Necesitamos información adicional · radicado ${e.id}`, traslado: `Traslado por competencia de su radicado ${e.id}` }[k],
+    cuerpo: `Respetado(a) ${s.dest.nombre}:\n\nAdjuntamos la comunicación oficial No. ${s.id} del ${fmtDate(new Date(s.fecha))}, firmada electrónicamente por ${s.firmante}, en relación con su radicado ${e.id}.\n\n${txt}\n\nPuede verificar la autenticidad del documento en el portal ciudadano con el radicado ${e.id} y el código de verificación ${e.codigo}.\n\n${FIRMA_VU}` });
+}
+
+/** Correo real por el conector de Gmail de quien usa el demo (opcional). */
+let MCP = null;
+function mailHTML(m) {
+  const body = esc(m.cuerpo).replace(/\n/g, '<br>');
+  return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:620px;color:#1e2622">
+    <div style="background:#0e6a37;color:#fff;padding:14px 20px;font-size:16px;font-weight:bold">IIAP · Ventanilla Única</div>
+    <div style="height:5px;background:#97bd56"></div>
+    <div style="padding:20px;font-size:14px;line-height:1.6">${body}
+    ${m.adjuntos.length ? `<p style="margin-top:18px;padding:10px 12px;background:#e3eee8;border-radius:6px">Documento en el sistema: <b>${m.adjuntos.map((a) => esc(a.n)).join(', ')}</b>. Consúltelo en el portal ciudadano con su radicado y código.</p>` : ''}</div>
+    <div style="padding:12px 20px;font-size:12px;color:#5e6862;border-top:1px solid #dad7cd">Correo de demostración del sistema de Ventanilla Única del IIAP. El radicado es de prueba.</div></div>`;
+}
+async function sendReal(m) {
+  const done = (ok, t) => { m.real = ok ? { ok: true, f: nowISO() } : { ok: false, err: t }; save(); safeRender(); toast(ok ? `Correo real enviado por Gmail a ${m.para}` : t); };
+  if (!MCP) return done(false, 'Esta vista no tiene conexión con Gmail: el correo quedó solo en el demo.');
+  try {
+    await MCP.callTool('Gmail', 'send_message', { to: [m.para], subject: `[DEMO] ${m.asunto}`, htmlBody: mailHTML(m), body: m.cuerpo });
+    done(true);
+  } catch (e) {
+    const c = e && e.code;
+    done(false, c === 'server_not_connected' ? 'Gmail no está conectado: agréguelo en claude.ai › Configuración › Conectores. El correo quedó solo en el demo.'
+      : c === 'needs_reauth' ? 'Vuelva a conectar Gmail en claude.ai › Configuración › Conectores. El correo quedó solo en el demo.'
+        : c === 'approval_required' || c === 'not_in_manifest' ? 'No se autorizó el envío por Gmail: el correo quedó solo en el demo.'
+          : 'No se pudo enviar por Gmail: el correo quedó solo en el demo.');
+  }
+}
+
+/** Correo listo para leer: encabezado, texto y adjuntos. */
+function mailBodyHTML(m) {
+  return `<div class="mail-band"></div><h2 class="mail-h">${esc(m.asunto)}</h2>
+    <div class="mail-meta"><span>De</span><b>${esc(m.de)}</b><span>Para</span><span><b>${esc(m.paraNombre)}</b> &lt;${esc(m.para)}&gt;</span><span>Fecha</span><span>${fmtDT(m.f)}</span>
+    ${m.real ? `<span>Envío</span><span>${m.real.ok ? `<b style="color:var(--verde-medio)">Enviado también como correo real por Gmail</b> · ${fmtDT(m.real.f)}` : esc(m.real.err)}</span>` : ''}</div>
+    <div class="mail-txt">${esc(m.cuerpo)}</div>
+    ${m.adjuntos.length ? `<div>${m.adjuntos.map((a) => `<button class="att" data-att="${esc(a.tipo)}" data-id="${esc(a.id)}">${ICON.doc}<span>${esc(a.n)}</span></button>`).join('')}</div>` : ''}`;
+}
+function bindAtts(el) {
+  $$('[data-att]', el).forEach((b) => b.onclick = () => {
+    const r = byId(b.dataset.id); if (!r) return toast('El documento no está disponible en este dispositivo.');
+    if (b.dataset.att === 'constancia') openModal({ title: 'Constancia de radicación', sub: r.id, wide: true, body: `<div class="letter-shell">${constanciaHTML(r)}</div>`, foot: '<button class="btn btn-primary" data-close>Cerrar</button>' });
+    else openModal({ title: `Oficio ${r.id}`, sub: esc(r.asunto), wide: true, body: `<div class="letter-shell">${letterHTML(r)}</div>`, foot: '<button class="btn btn-primary" data-close>Cerrar</button>' });
+  });
+}
+
+// ======================================================================
+// Vista: Correos del sistema (funcionarios)
+// ======================================================================
+function viewCorreos(main, rt) {
+  const f = rt.params.f || 'todos';
+  const all = (db.correos || []).slice().sort((a, b) => b.f.localeCompare(a.f));
+  const list = all.filter((m) => f === 'todos' || (f === 'ext' ? !m.interno : m.interno));
+  const sel = (rt.params.m && all.find((m) => m.id === rt.params.m)) || list[0];
+  const n = { todos: all.length, ext: all.filter((m) => !m.interno).length, int: all.filter((m) => m.interno).length };
+  const flow = [
+    ['Ciudadano radica', 'Acuse con radicado, código y fecha límite a su correo'],
+    ['Archivo asigna', 'Aviso interno al responsable con el vencimiento'],
+    ['Jurídica da visto bueno', 'Aviso a Dirección General: documento para firma'],
+    ['Dirección firma', 'Respuesta oficial con el oficio adjunto al correo del ciudadano'],
+  ];
+  main.innerHTML = `<div class="page">
+    <div class="page-head"><div><h1 class="h1">Correos del sistema</h1>
+      <p class="lead">Cada actuación envía un correo automático. El correo que escribe el ciudadano al radicar queda unido al expediente: allí le llegan el acuse, los avisos y la respuesta firmada.</p></div></div>
+    <ol class="flow-mail" data-tour="correos">${flow.map(([w, t], i) => `<li><span class="n">${i + 1}</span><div class="who">${w}</div><div class="what">${t}</div></li>`).join('')}</ol>
+    <div class="tabs" role="tablist">${[['todos', 'Todos'], ['ext', 'Al ciudadano'], ['int', 'Internos']].map(([k, t]) => `<a role="tab" href="#/correos?f=${k}" class="${f === k ? 'active' : ''}" aria-selected="${f === k}">${t} <span class="count">${n[k]}</span></a>`).join('')}</div>
+    ${list.length ? `<div class="mailbox">
+      <div class="mail-list" role="list">${list.map((m) => `<a role="listitem" class="mail-row${sel && sel.id === m.id ? ' on' : ''}" href="#/correos?f=${f}&m=${m.id}">
+        <span class="mail-av${m.interno ? ' int' : ''}">${m.interno ? 'INT' : initials(m.paraNombre || m.para)}</span>
+        <span style="min-width:0"><span class="to">${m.interno ? 'Interno · ' : ''}${esc(m.paraNombre || m.para)}</span><span class="sub">${esc(m.asunto)}</span><span class="to mono">${esc(m.radicado)}${m.real && m.real.ok ? ' · Gmail' : ''}</span></span>
+        <span class="t">${fmtShort(new Date(m.f))}<br>${hhmm(m.f)}</span></a>`).join('')}</div>
+      <div class="mail-read">${sel ? `${mailBodyHTML(sel)}<div class="mt-4"><a class="btn btn-secondary btn-sm" href="#/exp/${encodeURIComponent(sel.radicado)}">${ICON.doc}Abrir expediente ${esc(sel.radicado)}</a></div>` : ''}</div>
+    </div>` : '<div class="recuadro">' + rotulo('Sin correos') + '<p>Aún no hay correos en este filtro.</p></div>'}
+  </div>`;
+  bindAtts(main);
+}
+
+// ======================================================================
+// Sincronización en vivo entre dispositivos (base de datos del artefacto)
+// ======================================================================
+const ARTIFACT_URL = 'https://claude.ai/artifact/19Sa4v5H7JxFxMgRb3nEQL';
+const SH = { db: null, state: 'init', got: false, sent: {}, seen: { pqrsd: new Set(), correos: new Set() }, last: { pqrsd: [], correos: [] } };
+function isShared(r) { if (!r) return false; if (r.web) return true; const e = r.entradaId && byId(r.entradaId); return !!(e && e.web); }
+function sharedId(tipo, fecha) {
+  const d = new Date(fecha || Date.now()); const y = d.getFullYear();
+  let n = 100000 + (Math.floor((d - new Date(y, 0, 1)) / 1000) % 900000);
+  while (byId(`${y}-${tipo}-${pad(n, 6)}`)) n++;
+  return `${y}-${tipo}-${pad(n, 6)}`;
+}
+function put(col, obj) {
+  const k = `${col}/${obj.id}`; const j = JSON.stringify(obj);
+  if (SH.sent[k] === j) return;
+  SH.sent[k] = j; SH.seen[col].add(obj.id);
+  try { SH.db.collection(col).doc(obj.id).set(JSON.parse(j)).catch(() => { delete SH.sent[k]; }); } catch (e) { delete SH.sent[k]; }
+}
+function pushShared() {
+  if (!SH.db) return;
+  db.radicados.forEach((r) => { if (isShared(r)) put('pqrsd', r); });
+  (db.correos || []).forEach((m) => { if (isShared(byId(m.radicado))) put('correos', m); });
+}
+const validDoc = (col, x) => (col === 'pqrsd'
+  ? /^\d{4}-[ES]-\d{6}$/.test(x.id) && (x.tipo === 'E' ? !!CLASES[x.clase] && !!x.remitente && Array.isArray(x.historial) && Array.isArray(x.anexos) : x.tipo === 'S' && !!x.dest) && /^[A-Z0-9]{5}$/.test(x.codigo || '')
+  : /^M[a-z0-9]+$/.test(x.id) && typeof x.cuerpo === 'string' && Array.isArray(x.adjuntos) && /^\d{4}-[ES]-\d{6}$/.test(x.radicado || ''));
+function mergeDocs(col, docs, fresh) {
+  docs = docs.filter((x) => validDoc(col, x));
+  const arr = col === 'pqrsd' ? db.radicados : (db.correos || (db.correos = []));
+  const out = { changed: false, nuevos: [] }; const remote = new Set();
+  docs.forEach((x) => {
+    const j = JSON.stringify(x); remote.add(x.id); SH.seen[col].add(x.id); SH.sent[`${col}/${x.id}`] = j;
+    const i = arr.findIndex((y) => y.id === x.id);
+    if (i < 0) { const c = JSON.parse(j); arr.push(c); out.nuevos.push(c); out.changed = true; }
+    else if (JSON.stringify(arr[i]) !== j) { arr[i] = JSON.parse(j); out.changed = true; }
+  });
+  if (fresh) for (let i = arr.length - 1; i >= 0; i--) { const id = arr[i].id; if (SH.seen[col].has(id) && !remote.has(id)) { arr.splice(i, 1); SH.seen[col].delete(id); out.changed = true; } }
+  return out;
+}
+function onSnap(col, snap) {
+  const docs = snap.docs.map((x) => x.data()).filter((x) => x && x.id);
+  SH.last[col] = docs;
+  const res = mergeDocs(col, docs, !(snap.metadata && snap.metadata.fromCache));
+  if (!res.changed) return;
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* ignorar */ }
+  announce(col === 'pqrsd' ? res.nuevos : [], col === 'correos' ? res.nuevos : []);
+  safeRender();
+}
+function announce(nuevosR, nuevosM) {
+  if (route().view.startsWith('ciudadano')) {
+    const st = czGet(); const mine = nuevosM.filter((m) => !m.interno && m.para === st.email);
+    if (mine.length) toast(`Nuevo correo del IIAP: ${mine[mine.length - 1].asunto}`, '#ciudadano-correo');
+  } else {
+    const w = nuevosR.filter((r) => r.tipo === 'E' && r.web);
+    if (w.length) { const r = w[w.length - 1]; toast(`Nueva PQRSD en línea: ${r.id} · ${r.remitente.nombre}`, `#/exp/${r.id}`); }
+  }
+}
+function safeRender() {
+  if ($('#modal')) return;
+  const a = document.activeElement; const main = $('#main');
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && main && main.contains(a)) return;
+  const v = route().view;
+  if (v === 'radicar' || v === 'salida') return;
+  if (v === 'ciudadano' && cit && !cit.done) return;
+  const y = window.scrollY; render(); window.scrollTo(0, y);
+}
+async function initShared() {
+  const ok = () => window.claude && typeof window.claude.use === 'function';
+  if (!EMBED && !ok()) { SH.state = 'local'; safeRender(); return; }
+  for (let i = 0; i < 30 && !ok(); i++) await new Promise((r) => setTimeout(r, 100));
+  if (!ok()) { SH.state = 'local'; safeRender(); return; }
+  SH.state = 'connecting'; safeRender();
+  // Gmail solo se ofrece si la página lo tiene declarado y quien la ve lo tiene conectado.
+  window.claude.use('mcp').then(async (x) => {
+    if (!x) return;
+    try { const l = await x.listTools(); if (l.servers.some((v) => v.server === 'Gmail' && v.tools.some((t) => t.name === 'send_message'))) { MCP = x; safeRender(); } } catch (e) { MCP = null; }
+  }).catch(() => { MCP = null; });
+  let d = null; try { d = await window.claude.use('db'); } catch (e) { d = null; }
+  if (!d) { SH.state = 'off'; safeRender(); return; }
+  SH.db = d; SH.state = 'on';
+  const timer = setTimeout(() => { if (!SH.got) { SH.state = 'slow'; safeRender(); } }, 10000);
+  ['pqrsd', 'correos'].forEach((col) => {
+    try { d.collection(col).onSnapshot((snap) => { SH.got = true; clearTimeout(timer); if (SH.state !== 'on') SH.state = 'on'; onSnap(col, snap); }, () => { SH.state = 'error'; safeRender(); }); } catch (e) { SH.state = 'error'; }
+  });
+  pushShared(); safeRender();
+}
+function liveState() {
+  return { on: ['En vivo: conectado', 'on'], connecting: ['Conectando…', ''], slow: ['La conexión en vivo tarda en responder', ''], error: ['Sin conexión en vivo', 'off'], off: ['Sin conexión en vivo: inicie sesión en claude.ai', 'off'], local: ['Modo local: se sincroniza entre pestañas de este navegador', ''], init: ['Conectando…', ''] }[SH.state] || ['', ''];
+}
+function clearShared() {
+  openModal({ title: 'Borrar las radicaciones en línea', sub: 'Para empezar otra demostración',
+    body: '<p>Se borran, en todos los dispositivos, las solicitudes radicadas desde el portal ciudadano, sus respuestas y sus correos. Los datos de ejemplo no cambian.</p>',
+    foot: '<button class="btn btn-text" data-close>Cancelar</button><button class="btn btn-primary" id="m-ok">Borrar</button>',
+    onMount: (el) => $('#m-ok', el).onclick = () => {
+      const ids = new Set(db.radicados.filter(isShared).map((r) => r.id));
+      db.radicados = db.radicados.filter((r) => !ids.has(r.id));
+      db.correos = (db.correos || []).filter((m) => !ids.has(m.radicado));
+      if (SH.db) ['pqrsd', 'correos'].forEach((col) => { [...SH.seen[col]].forEach((id) => { try { SH.db.collection(col).doc(id).delete().catch(() => {}); } catch (e) { /* ignorar */ } delete SH.sent[`${col}/${id}`]; }); SH.seen[col].clear(); });
+      cit = null; czMsg = null; czq = null; save(); closeModal(); render(); toast('Radicaciones en línea borradas');
+    } });
+}
+
+/** Tarjeta del tablero: radicar desde el celular. */
+function liveCardHTML() {
+  const [txt, cls] = liveState();
+  const hoy = db.radicados.filter((r) => r.web && r.tipo === 'E' && ymd(new Date(r.fecha)) === ymd(TODAY));
+  return `<section class="card live-card" data-tour="envivo">
+    <div class="live-qr"><img src="assets/qr-ciudadano.png" alt="Código QR que abre el portal ciudadano en el celular"><span>Escanee con la cámara</span></div>
+    <div>
+      <div class="live-state ${cls}"><span class="pulse"></span>${esc(txt)}</div>
+      <h2 class="h2 mt-2">Radique desde su celular y véalo llegar aquí</h2>
+      <p class="mt-2" style="max-width:640px">Llene el formulario como cualquier ciudadano, con su propio correo. La solicitud entra a esta bandeja al instante, con número de radicado y término calculado, y el acuse llega al buzón del ciudadano. Cada paso que dé el Instituto le llega también por correo.</p>
+      <div class="flex wrap-gap mt-4"><a class="btn btn-primary" href="#ciudadano">${ICON.person}Abrir el portal ciudadano</a><a class="btn btn-secondary" href="#/correos">${ICON.mail}Ver los correos</a>${hoy.length ? `<a class="btn btn-text" href="#/exp/${hoy[hoy.length - 1].id}">${plural(hoy.length, 'radicada en línea hoy', 'radicadas en línea hoy')} · ver la última</a>` : ''}</div>
+      <p class="caption mt-2">El celular abre ${esc(ARTIFACT_URL.replace('https://', ''))} y necesita una sesión de claude.ai con acceso a esta página.</p>
+    </div></section>`;
+}
+
+// ======================================================================
+// Portal ciudadano para el celular
+// ======================================================================
+const CZ_KEY = `${KEY}-ciudadano`;
+function czGet() { try { const x = JSON.parse(localStorage.getItem(CZ_KEY) || 'null'); if (x) return { email: x.email || '', mios: x.mios || [], leidos: x.leidos || [] }; } catch (e) { /* ignorar */ } return { email: '', mios: [], leidos: [] }; }
+function czSet(x) { try { localStorage.setItem(CZ_KEY, JSON.stringify(x)); } catch (e) { /* ignorar */ } }
+const czMails = () => { const e = czGet().email; return e ? (db.correos || []).filter((m) => !m.interno && m.para === e).sort((a, b) => b.f.localeCompare(a.f)) : []; };
+let cit = null; let czMsg = null; let czq = null;
+const CZ_TIPOS = ['peticion_general', 'peticion_documentos', 'consulta', 'queja', 'reclamo', 'sugerencia', 'denuncia'];
+const CZ_DESC = {
+  peticion_general: 'Solicite una actuación del Instituto o información de su interés.',
+  peticion_documentos: 'Pida copias de documentos o información pública.',
+  consulta: 'Pregunte al Instituto sobre los temas a su cargo.',
+  queja: 'Inconformidad con la conducta de un servidor o contratista.',
+  reclamo: 'Inconformidad con un servicio o la atención recibida.',
+  sugerencia: 'Proponga una mejora para el Instituto.',
+  denuncia: 'Informe una posible irregularidad. Puede hacerse sin identificarse.',
+};
+function newCit() {
+  return { step: 0, errors: {}, done: null, d: { clase: '', tipoPersona: 'natural', nombre: '', docTipo: 'CC', doc: '', email: czGet().email || '', tel: '', municipio: 'Quibdó, Chocó', notif: true, habeas: false, asunto: '', descripcion: '', archivos: [], real: false } };
+}
+function citShell() {
+  $('#app').innerHTML = `<div class="cz">
+    <header class="cz-top"><img class="ondas" src="assets/ondas.jpg" alt="" aria-hidden="true"><a href="#ciudadano" class="cz-brand"><img src="assets/iiap-logo-horizontal.jpg" alt="Instituto de Investigaciones Ambientales del Pacífico – IIAP"></a><span class="demo-pill">DEMO</span></header>
+    <nav class="cz-tabs" id="cztabs" aria-label="Portal ciudadano"></nav>
+    <main id="main" tabindex="-1" class="cz-main"></main>
+    <footer class="cz-foot"><div class="lema">Somos investigación, somos Chocó Biogeográfico, somos IIAP</div><p>Portal ciudadano de PQRSD · Ley 1755 de 2015 · Sus datos se tratan conforme a la Ley 1581 de 2012.</p><a href="#inicio">Ir a la Ventanilla Única de funcionarios</a></footer>
+  </div>`;
+}
+function renderCit(rt) {
+  const st = czGet();
+  const unread = czMails().filter((m) => !st.leidos.includes(m.id)).length;
+  const tabs = [['ciudadano', 'Radicar', ICON.in], ['ciudadano-consulta', 'Consultar', ICON.search], ['ciudadano-correo', 'Mi correo', ICON.mail]];
+  $('#cztabs').innerHTML = tabs.map(([k, n, ic]) => `<a href="#${k}" class="${rt.view === k ? 'active' : ''}"${rt.view === k ? ' aria-current="page"' : ''}>${ic}<span>${n}</span>${k === 'ciudadano-correo' && unread ? `<b class="badge" aria-label="${unread} sin leer">${unread}</b>` : ''}</a>`).join('');
+  const main = $('#main');
+  if (rt.view === 'ciudadano-correo') czCorreo(main);
+  else if (rt.view === 'ciudadano-consulta') czConsulta(main);
+  else czRadicar(main);
+}
+
+function czRadicar(main) {
+  if (!cit) cit = newCit();
+  if (cit.done && byId(cit.done)) return czDone(main, byId(cit.done));
+  const d = cit.d; const s = cit.step; const er = cit.errors;
+  const anon = d.tipoPersona === 'anonimo';
+  const err = (k) => (er[k] ? `<span class="err-msg" role="alert">${esc(er[k])}</span>` : '');
+  const inp = (k, label, attrs = '', hint = '') => `<div class="field"><label for="cz-${k}">${label}</label><input class="input${er[k] ? ' err' : ''}" id="cz-${k}" data-k="${k}" value="${esc(d[k])}" ${attrs}>${hint ? `<span class="hint">${hint}</span>` : ''}${err(k)}</div>`;
+  const STEPS = ['Tipo', 'Sus datos', 'Solicitud', 'Enviar'];
+  let body = '';
+  if (s === 0) {
+    body = `<fieldset class="cz-tipos"><legend class="cz-q">¿Qué quiere presentar?</legend>
+      ${CZ_TIPOS.map((k) => `<label class="cz-tipo${d.clase === k ? ' on' : ''}"><input type="radio" name="clase" value="${k}"${d.clase === k ? ' checked' : ''}><span class="t">${esc(CLASES[k].corto)}</span><span class="d">${esc(CZ_DESC[k])}</span><span class="n">Respuesta en máximo ${CLASES[k].dias} días hábiles</span></label>`).join('')}
+    </fieldset>${err('clase')}`;
+  } else if (s === 1) {
+    body = `<div class="cz-q">Sus datos</div>
+      <p class="caption cz-aviso">Es un demo: lo que escriba aquí lo pueden ver las personas que abran esta página. Use datos de prueba, o los suyos si está de acuerdo.</p>
+      <div class="cz-seg" role="radiogroup" aria-label="Tipo de persona">${[['natural', 'Persona natural'], ['juridica', 'Empresa u organización'], ['anonimo', 'Anónimo']].map(([k, t]) => `<label class="${d.tipoPersona === k ? 'on' : ''}"><input type="radio" name="tp" value="${k}"${d.tipoPersona === k ? ' checked' : ''}>${t}</label>`).join('')}</div>
+      ${anon ? `<div class="recuadro oro">${rotulo('Solicitud anónima')}<p class="body-s">Sin datos de contacto no podremos enviarle la respuesta. Guarde el número de radicado y el código para consultarla en este portal.</p></div>` : `
+      ${inp('nombre', d.tipoPersona === 'juridica' ? 'Razón social <span class="req">*</span>' : 'Nombre completo <span class="req">*</span>', 'autocomplete="name"')}
+      <div class="cz-2"><div class="field"><label for="cz-docTipo">Documento</label><select class="select" id="cz-docTipo" data-k="docTipo">${(d.tipoPersona === 'juridica' ? ['NIT'] : ['CC', 'CE', 'TI', 'PA', 'PPT']).map((x) => option(x, x, d.docTipo)).join('')}</select></div>${inp('doc', 'Número', 'inputmode="numeric" autocomplete="off"')}</div>
+      ${inp('email', `Correo electrónico${d.notif ? ' <span class="req">*</span>' : ''}`, 'type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false"', 'Aquí le llegarán el acuse de radicación y la respuesta.')}
+      ${inp('tel', 'Celular', 'type="tel" inputmode="tel" autocomplete="tel"')}
+      ${inp('municipio', 'Municipio y departamento', 'autocomplete="address-level2"')}
+      <label class="check"><input type="checkbox" data-k="notif"${d.notif ? ' checked' : ''}><span>Autorizo que el IIAP me notifique y me responda por correo electrónico (art. 56 de la Ley 1437 de 2011).</span></label>
+      <label class="check mt-2"><input type="checkbox" data-k="habeas"${d.habeas ? ' checked' : ''}><span>Acepto la política de tratamiento de datos personales del IIAP (Ley 1581 de 2012). <span class="req">*</span></span></label>${err('habeas')}`}`;
+  } else if (s === 2) {
+    body = `<div class="cz-q">Su solicitud</div>
+      ${inp('asunto', 'Asunto <span class="req">*</span>', 'maxlength="150"', 'En una frase, ¿qué solicita?')}
+      <div class="field"><label for="cz-descripcion">Describa su solicitud <span class="req">*</span></label><textarea class="textarea${er.descripcion ? ' err' : ''}" id="cz-descripcion" data-k="descripcion" maxlength="3000" rows="7">${esc(d.descripcion)}</textarea><span class="hint" id="cz-cnt">${d.descripcion.length} de 3000 caracteres</span>${err('descripcion')}</div>
+      <div class="field"><label for="cz-files">Adjuntos (opcional)</label><input class="input" type="file" id="cz-files" multiple accept=".pdf,.jpg,.jpeg,.png,.doc,.docx"><span class="hint">Hasta 5 archivos. En el demo solo se registra el nombre del archivo.</span>
+        ${d.archivos.length ? `<ul class="cz-files">${d.archivos.map((a, i) => `<li><span>${ICON.doc}${esc(a.n)} <span class="muted">${a.kb} KB</span></span><button type="button" class="btn btn-text btn-sm" data-rm="${i}">Quitar</button></li>`).join('')}</ul>` : ''}</div>`;
+  } else {
+    const vence = addBiz(TODAY, CLASES[d.clase].dias);
+    body = `<div class="cz-q">Revise y envíe</div>
+      <dl class="kv cz-sum"><dt>Tipo</dt><dd>${esc(CLASES[d.clase].corto)}</dd>
+        <dt>Peticionario</dt><dd>${anon ? 'Anónimo' : esc(d.nombre)}</dd>
+        ${!anon && d.email ? `<dt>Correo</dt><dd class="normal">${esc(d.email)}</dd>` : ''}
+        <dt>Asunto</dt><dd class="normal">${esc(d.asunto)}</dd>
+        ${d.archivos.length ? `<dt>Adjuntos</dt><dd class="normal">${d.archivos.map((a) => esc(a.n)).join(', ')}</dd>` : ''}</dl>
+      <div class="recuadro oro mt-4">${rotulo('Fecha máxima de respuesta')}<p><b>${cap(fmtLong(vence))}</b></p><p class="body-s">${CLASES[d.clase].dias} días hábiles contados desde el día siguiente a la radicación, sin sábados, domingos ni festivos (${esc(CLASES[d.clase].norma)}).</p></div>
+      ${!anon && d.email && d.notif ? (MCP ? `<label class="check mt-4 cz-real"><input type="checkbox" data-k="real"${d.real ? ' checked' : ''}><span><b>Enviar también correos reales a ${esc(d.email)}</b><br><span class="body-s muted">Salen desde la cuenta de Gmail de quien usa el demo, con el asunto marcado [DEMO]: el acuse ahora y la respuesta cuando se firme. Claude le pedirá permiso la primera vez.</span></span></label>`
+        : '<p class="caption mt-4">El acuse llegará al buzón «Mi correo» de este portal.</p>') : ''}`;
+  }
+  main.innerHTML = `<section class="cz-hero"><h1>Radique su solicitud ante el IIAP</h1><p>Peticiones, quejas, reclamos, sugerencias y denuncias. Recibirá un número de radicado al instante.</p></section>
+    <ol class="cz-steps" aria-label="Pasos">${STEPS.map((t, i) => `<li class="${i === s ? 'on' : i < s ? 'ok' : ''}"${i === s ? ' aria-current="step"' : ''}>${i + 1}. ${t}</li>`).join('')}</ol>
+    <form class="cz-card" id="czf" novalidate>${body}
+      <div class="cz-nav">${s > 0 ? '<button type="button" class="btn btn-secondary" id="cz-back">Anterior</button>' : ''}<button class="btn ${s === 3 ? 'btn-accent' : 'btn-primary'}" id="cz-next">${s === 3 ? 'Radicar mi solicitud' : 'Continuar'}</button></div>
+    </form>
+    ${s === 0 ? '<p class="caption mt-4" style="text-align:center"><button type="button" class="btn btn-text btn-sm" id="cz-demo">Llenar con un ejemplo</button></p>' : ''}`;
+  const form = $('#czf');
+  $$('[data-k]', form).forEach((el) => {
+    const k = el.dataset.k;
+    el.addEventListener(el.type === 'checkbox' || el.tagName === 'SELECT' ? 'change' : 'input', () => {
+      d[k] = el.type === 'checkbox' ? el.checked : el.value;
+      if (er[k]) { delete er[k]; el.classList.remove('err'); const box = el.closest('.field'); const x = box ? box.querySelector('.err-msg') : (el.closest('.check') && el.closest('.check').nextElementSibling); if (x && x.classList.contains('err-msg')) x.remove(); }
+      if (k === 'descripcion') $('#cz-cnt').textContent = `${el.value.length} de 3000 caracteres`;
+      if (k === 'notif') { czRadicar(main); }
+    });
+  });
+  $$('input[name=clase]', form).forEach((el) => el.onchange = () => { d.clase = el.value; cit.errors = {}; czRadicar(main); });
+  $$('input[name=tp]', form).forEach((el) => el.onchange = () => { d.tipoPersona = el.value; d.docTipo = el.value === 'juridica' ? 'NIT' : 'CC'; cit.errors = {}; czRadicar(main); });
+  if ($('#cz-files')) $('#cz-files').onchange = (e) => { [...e.target.files].forEach((f) => { if (d.archivos.length < 5) d.archivos.push({ n: f.name, kb: Math.max(1, Math.ceil(f.size / 1024)) }); }); czRadicar(main); };
+  $$('[data-rm]', form).forEach((b) => b.onclick = () => { d.archivos.splice(Number(b.dataset.rm), 1); czRadicar(main); });
+  if ($('#cz-back')) $('#cz-back').onclick = () => { cit.step--; cit.errors = {}; czRadicar(main); window.scrollTo(0, 0); };
+  if ($('#cz-demo')) $('#cz-demo').onclick = () => {
+    Object.assign(d, { clase: 'peticion_documentos', tipoPersona: 'natural', nombre: 'Yesenia Mosquera Palacios', docTipo: 'CC', doc: '1.077.000.000', email: d.email || 'yesenia.mosquera@correo-ejemplo.co', tel: '300 000 0000', municipio: 'Quibdó, Chocó', notif: true, habeas: true,
+      asunto: 'Copia del estudio de calidad del agua del río Atrato en Quibdó', descripcion: 'Solicito copia del último estudio del Instituto sobre la calidad del agua del río Atrato en el tramo de Quibdó, y saber si hay recomendaciones para las familias que usan el agua del río.' });
+    cit.step = 0; czRadicar(main); toast('Formulario llenado con un ejemplo. Puede cambiar el correo por el suyo.');
+  };
+  form.onsubmit = (ev) => {
+    ev.preventDefault();
+    const e2 = {};
+    if (s === 0 && !d.clase) e2.clase = 'Elija el tipo de solicitud.';
+    if (s === 1 && !anon) {
+      if (!d.nombre.trim()) e2.nombre = 'Escriba su nombre.';
+      if (d.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email.trim())) e2.email = 'Revise el correo: no tiene un formato válido.';
+      if (d.notif && !d.email.trim()) e2.email = 'Escriba un correo para recibir la respuesta, o quite la autorización de notificación.';
+      if (!d.habeas) e2.habeas = 'Para radicar debe aceptar la política de datos personales.';
+    }
+    if (s === 2) { if (d.asunto.trim().length < 5) e2.asunto = 'Escriba el asunto.'; if (d.descripcion.trim().length < 10) e2.descripcion = 'Describa su solicitud.'; }
+    cit.errors = e2;
+    if (Object.keys(e2).length) { czRadicar(main); const f = $('.err', main) || $('.err-msg', main); if (f) f.focus(); return; }
+    if (s < 3) { cit.step++; czRadicar(main); window.scrollTo(0, 0); return; }
+    czSubmit(); render(); window.scrollTo(0, 0);
+  };
+}
+function czSubmit() {
+  const d = cit.d; const anon = d.tipoPersona === 'anonimo'; const fecha = nowISO();
+  const email = anon ? '' : d.email.trim().toLowerCase();
+  const r = {
+    id: sharedId('E', fecha), tipo: 'E', web: true, fecha, codigo: newCode(), clase: d.clase, canal: CANALES[2],
+    remitente: anon ? { tipoPersona: 'anonimo', nombre: 'Anónimo', docTipo: '', doc: '', email: '', tel: '', dir: '', municipio: '', cargo: '' }
+      : { tipoPersona: d.tipoPersona, nombre: d.nombre.trim(), docTipo: d.docTipo, doc: d.doc.trim(), email, tel: d.tel.trim(), dir: '', municipio: d.municipio.trim(), cargo: '' },
+    asunto: d.asunto.trim(), descripcion: d.descripcion.trim(), folios: 1, anexos: d.archivos.map((a) => `${a.n} (${a.kb} KB)`),
+    dependencia: '', responsable: '', estado: 'radicado', terminoDias: termOf(d.clase), prioridad: 'Normal', trd: trdOf(d.clase), historial: [],
+    prorroga: null, suspension: null, reactivado: null, respuestaId: null, borrador: null, cierre: null,
+    notifElectronica: !anon && d.notif && !!email, correoReal: !!(d.real && MCP && !anon && d.notif && email),
+  };
+  r.vence = computeVence(r);
+  r.historial.push({ f: fecha, a: 'Portal ciudadano', t: 'Radicado de entrada', n: 'Canal: formulario web PQRSD. Radicado por el ciudadano desde el portal en línea.' });
+  db.radicados.push(r);
+  if (r.notifElectronica) mailAcuse(r);
+  mailNuevaWeb(r);
+  const st = czGet(); if (email) st.email = email; st.mios = [{ id: r.id, codigo: r.codigo }, ...st.mios.filter((x) => x.id !== r.id)].slice(0, 10); czSet(st);
+  czq = { n: r.id, c: r.codigo };
+  cit.done = r.id; save();
+}
+function czDone(main, r) {
+  main.innerHTML = `<div class="cz-card cz-done">
+    <div class="cz-check" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></div>
+    <h1 class="h2">Su solicitud fue radicada</h1><p class="muted">Guarde estos datos para consultar el estado.</p>
+    <div class="cz-num"><span>Número de radicado</span><b>${r.id}</b></div>
+    <div class="cz-num"><span>Código de verificación</span><b class="mono">${r.codigo}</b></div>
+    <dl class="kv cz-sum" style="text-align:left"><dt>Tipo</dt><dd>${esc(CLASES[r.clase].corto)}</dd><dt>Recibida</dt><dd class="normal">${fmtDT(r.fecha)}</dd><dt>Responderemos a más tardar</dt><dd>${cap(fmtLong(r.vence))}</dd></dl>
+    ${r.notifElectronica ? `<div class="recuadro mt-4" style="text-align:left">${rotulo('Revise su correo')}<p class="body-s">Enviamos el acuse de radicación a <b>${esc(r.remitente.email)}</b>${r.correoReal ? '. También sale como correo real por Gmail' : ''}. Cada novedad de su trámite le llegará allí.</p></div>`
+      : `<div class="recuadro oro mt-4" style="text-align:left">${rotulo('Sin correo de contacto')}<p class="body-s">Consulte el estado y la respuesta en este portal con el número de radicado y el código.</p></div>`}
+    <div class="cz-btns">
+      ${r.notifElectronica ? `<a class="btn btn-primary" href="#ciudadano-correo">${ICON.mail}Ver el acuse en mi correo</a>` : ''}
+      <a class="btn btn-secondary" href="#ciudadano-consulta">${ICON.search}Consultar el estado</a>
+      <button class="btn btn-secondary" id="cz-const">${ICON.doc}Ver la constancia</button>
+      <button class="btn btn-text" id="cz-otra">Radicar otra solicitud</button>
+    </div></div>`;
+  $('#cz-const').onclick = () => openModal({ title: 'Constancia de radicación', sub: r.id, wide: true, body: `<div class="letter-shell">${constanciaHTML(r)}</div>`, foot: '<button class="btn btn-primary" data-close>Cerrar</button>' });
+  $('#cz-otra').onclick = () => { cit = newCit(); czRadicar(main); window.scrollTo(0, 0); };
+}
+function pubTimeline(r) {
+  return r.historial.filter((h) => /Radicado de entrada|Asignado|Prórroga|requirió|reactiva|Respuesta|Trasladado/.test(h.t))
+    .map((h) => ({ f: h.f, t: h.t.replace(/^Asignado a .*/, 'Asignada a la dependencia competente').replace(/^Radicado de entrada$/, 'Solicitud radicada').replace(/ con el No\. .*/, '') })).reverse();
+}
+function czConsulta(main) {
+  const st = czGet();
+  if (!czq && st.mios[0]) czq = { n: st.mios[0].id, c: st.mios[0].codigo };
+  const q = czq || { n: '', c: '' };
+  const r = q.n ? byId(q.n.trim().toUpperCase()) : null;
+  const ok = r && r.tipo === 'E' && q.c.trim().toUpperCase() === r.codigo;
+  let res = '';
+  if (ok) {
+    const [t, dsc] = publicStatus(r); const resp = r.respuestaId ? byId(r.respuestaId) : null;
+    res = `<section class="cz-card mt-4"><div class="overline muted">Radicado ${r.id}</div><h2 class="h2 mt-2">${t}</h2><p>${dsc}</p>
+      ${isOpen(r) && r.vence && !(r.suspension && !r.suspension.hasta) ? `<div class="recuadro oro">${rotulo('Fecha máxima de respuesta')}<p><b>${cap(fmtLong(r.vence))}</b></p></div>` : ''}
+      ${resp ? `<button class="btn btn-primary btn-block mt-4" id="cz-resp">${ICON.doc}Ver la respuesta oficial</button>` : ''}
+      <ul class="timeline mt-4">${pubTimeline(r).map((h, i) => `<li class="${i === 0 ? 'first' : ''}"><span class="dot"></span><div class="when">${fmtDT(h.f)}</div><div class="what">${esc(h.t)}</div></li>`).join('')}</ul></section>`;
+  } else if (q.n) res = `<div class="recuadro rojo mt-4">${rotulo('No encontramos la solicitud')}<p class="body-s">Revise el número de radicado y el código de verificación de su constancia.</p></div>`;
+  main.innerHTML = `<section class="cz-hero"><h1>Consulte su solicitud</h1><p>Con el número de radicado y el código de verificación. No necesita crear una cuenta.</p></section>
+    <form class="cz-card" id="czc"><div class="field"><label for="czc-n">Número de radicado</label><input class="input" id="czc-n" value="${esc(q.n)}" placeholder="2026-E-000000" autocapitalize="characters"></div>
+      <div class="field"><label for="czc-c">Código de verificación</label><input class="input mono" id="czc-c" value="${esc(q.c)}" placeholder="5 caracteres" autocapitalize="characters" style="text-transform:uppercase"></div>
+      <button class="btn btn-primary btn-block">Consultar</button>
+      ${st.mios.length ? `<div class="caption mt-4">Radicadas desde este celular: ${st.mios.map((x) => `<button type="button" class="linkish" data-n="${esc(x.id)}" data-c="${esc(x.codigo)}">${esc(x.id)}</button>`).join(' · ')}</div>` : ''}</form>
+    ${res}`;
+  $('#czc').onsubmit = (e) => { e.preventDefault(); czq = { n: $('#czc-n').value.trim(), c: $('#czc-c').value.trim() }; czConsulta(main); };
+  $$('[data-n]', main).forEach((b) => b.onclick = () => { czq = { n: b.dataset.n, c: b.dataset.c }; czConsulta(main); });
+  if ($('#cz-resp')) $('#cz-resp').onclick = () => { const s = byId(r.respuestaId); openModal({ title: `Respuesta ${s.id}`, wide: true, body: `<div class="letter-shell">${letterHTML(s)}</div>`, foot: '<button class="btn btn-primary" data-close>Cerrar</button>' }); };
+}
+function czCorreo(main) {
+  const st = czGet();
+  if (!st.email) {
+    main.innerHTML = `<section class="cz-hero"><h1>Mi correo</h1><p>Aquí ve los correos que el IIAP envía al correo que usted escribió al radicar.</p></section>
+      <form class="cz-card" id="czm"><div class="field"><label for="czm-e">Su correo electrónico</label><input class="input" id="czm-e" type="email" inputmode="email" autocapitalize="off" placeholder="nombre@correo.com"></div><button class="btn btn-primary btn-block">Ver mis correos</button></form>`;
+    $('#czm').onsubmit = (e) => { e.preventDefault(); const v = $('#czm-e').value.trim().toLowerCase(); if (!v) return; const x = czGet(); x.email = v; czSet(x); render(); };
+    return;
+  }
+  const list = czMails();
+  const m = czMsg && list.find((x) => x.id === czMsg);
+  if (m) {
+    if (!st.leidos.includes(m.id)) { st.leidos.push(m.id); czSet(st); renderCit(route()); return; }
+    main.innerHTML = `<div class="phone-mail"><div class="pm-head"><button class="btn btn-text btn-sm" id="pm-back">← Bandeja</button><span class="caption">${esc(st.email)}</span></div>
+      <div class="pm-read"><div class="pm-from"><span class="mail-av">IIAP</span><div><b>Ventanilla Única IIAP</b><div class="caption">para mí · ${fmtDT(m.f)}</div></div></div>${mailBodyHTML(m)}</div></div>`;
+    $('#pm-back').onclick = () => { czMsg = null; czCorreo(main); window.scrollTo(0, 0); };
+    bindAtts(main);
+    return;
+  }
+  main.innerHTML = `<div class="phone-mail">
+    <div class="pm-head"><div><div class="pm-title">Recibidos</div><div class="caption">${esc(st.email)}</div></div><button class="btn btn-text btn-sm" id="pm-change">Cambiar</button></div>
+    ${list.length ? list.map((x) => `<button class="pm-row${st.leidos.includes(x.id) ? '' : ' unread'}" data-m="${x.id}"><span class="mail-av">IIAP</span><span style="min-width:0"><span class="from">Ventanilla Única IIAP</span><span class="sub">${esc(x.asunto)}</span><span class="snip">${esc(x.cuerpo.replace(/\s+/g, ' ').slice(0, 110))}</span></span><span class="t">${hhmm(x.f)}${x.adjuntos.length ? `<br>${ICON.doc}` : ''}</span></button>`).join('')
+      : '<div class="pm-empty">Aún no hay correos del IIAP para esta dirección. Al radicar, el acuse llega aquí en segundos.</div>'}
+  </div>
+  <p class="caption mt-4">Es una vista del buzón del ciudadano dentro del demo. ${MCP ? 'Si al radicar eligió los correos reales, también llegan a su correo de verdad.' : ''}</p>`;
+  $$('[data-m]', main).forEach((b) => b.onclick = () => { czMsg = b.dataset.m; czCorreo(main); window.scrollTo(0, 0); });
+  $('#pm-change').onclick = () => { const x = czGet(); x.email = ''; czSet(x); czMsg = null; czCorreo(main); };
+}
+
+// ======================================================================
 // Recorrido guiado
 // ======================================================================
 let tourIdx = -1;
 const TOUR = () => [
   { r: '#/inicio', s: 'bienvenida', t: 'Bienvenida a la Ventanilla Única', p: ['Este demo muestra cómo funcionaría el sistema de correspondencia del IIAP. Todo lo que entra —por ventanilla, correo electrónico o formulario web— queda radicado, asignado y con su término legal calculado.', 'Puede cambiar de perfil arriba a la derecha: Jurídica, Ventanilla Única o Dirección General.'] },
+  { r: '#/inicio', s: 'envivo', t: 'Radicación en vivo desde el celular', p: ['Escanee el código con el celular y radique como cualquier ciudadano, con su propio correo. La solicitud llega a esta pantalla al instante, con número y término.', 'El acuse llega al correo del ciudadano, y cada actuación posterior también.'] },
   { r: '#/inicio', s: 'kpis', t: 'El tablero en un vistazo', p: ['Cinco indicadores en tiempo real: entradas del mes, solicitudes en trámite, las que vencen en 5 días hábiles o menos, las vencidas y el porcentaje de cumplimiento.', 'Cada tarjeta abre la bandeja ya filtrada.'] },
   { r: '#/inicio', s: 'atencion', t: 'Lo que requiere su atención', p: ['Para Jurídica: tutelas, entes de control, proyectos en revisión y los asuntos asignados a la Oficina, ordenados por vencimiento. Un clic abre el expediente.'] },
   { r: '#/radicar?nuevo=1', s: 'pasos', t: 'Radicar en cuatro pasos', p: ['Remitente, documento, clasificación y revisión. El formulario valida los datos, registra la autorización de notificación electrónica (art. 56 CPACA) y la política de datos personales (Ley 1581 de 2012).', 'Use «Llenar con un ejemplo» para probarlo.'] },
@@ -1616,6 +2111,7 @@ const TOUR = () => [
   { r: () => `#/exp/${db.ref.tutela}`, s: 'traza', t: 'Trazabilidad completa', p: ['Quién hizo qué y cuándo, en orden. Es la prueba del trámite ante un juez o un ente de control.'] },
   { r: () => `#/salida?resp=${db.ref.vencida}`, s: 'composer', t: 'La respuesta se redacta aquí', p: ['A diferencia de Orfeo, no hay que descargar plantillas de Word ni combinar campos: el oficio se escribe sobre plantillas jurídicas con el membrete del IIAP y se ve en vivo.', 'Los textos entre [corchetes] quedan resaltados hasta que se completen. Al firmar, el sistema asigna el número de salida.'] },
   { r: () => `#/exp/${db.ref.revision}`, s: 'termcard', t: 'Visto bueno y firma', p: ['Este proyecto espera revisión jurídica. Jurídica da el visto bueno o lo devuelve con observaciones; luego Dirección General firma con un clic y la respuesta se notifica.', 'Pruébelo: «Dar visto bueno jurídico», cambie al perfil Dirección General y firme.'] },
+  { r: '#/correos', s: 'correos', t: 'Los correos se conectan solos', p: ['Acuse al ciudadano al radicar, aviso interno al responsable al asignar, aviso a Dirección para firma y la respuesta oficial con el oficio adjunto.', 'Todo queda unido al expediente y se puede revisar aquí.'] },
   { r: '#/dependencias', s: 'mapa', t: 'Dependencias por proceso', p: ['El mapa de procesos del IIAP —estratégicos, misionales y de apoyo— con cada dependencia y su carga de radicados. Abajo, el marco normativo tomado del Plan de Control de Requisitos Legales.'] },
   { r: '#/terminos', s: 'guia', t: 'Guía y calculadora de términos', p: ['La tabla resume los términos de la Ley 1755 de 2015 y normas especiales. La calculadora da el vencimiento para cualquier fecha, con los festivos descontados.'] },
   { r: '#/reportes', s: 'rep-kpi', t: 'Informe de PQRSD', p: ['Recibidas, respondidas a tiempo y fuera de término, vencidas y tiempo promedio de respuesta, por tipo, dependencia y canal. Listo para el informe de Control Interno y la publicación de transparencia.'] },
@@ -1656,5 +2152,15 @@ db = load();
 shell();
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 render();
-{ let seen = false; try { seen = !!localStorage.getItem(KEY + '-seen'); localStorage.setItem(KEY + '-seen', '1'); } catch (e) { /* ignorar */ } if (!seen) setTimeout(startTour, 600); }
+{ let seen = false; try { seen = !!localStorage.getItem(KEY + '-seen'); localStorage.setItem(KEY + '-seen', '1'); } catch (e) { /* ignorar */ } if (!seen && !route().view.startsWith('ciudadano')) setTimeout(startTour, 600); }
+window.addEventListener('storage', (e) => {
+  if (e.key !== KEY || !e.newValue || SH.db) return;
+  let x; try { x = JSON.parse(e.newValue); } catch (er) { return; }
+  if (!x || !x.radicados) return;
+  const ids = new Set(db.radicados.map((r) => r.id)); const mids = new Set((db.correos || []).map((m) => m.id));
+  const nr = x.radicados.filter((r) => !ids.has(r.id)); const nm = (x.correos || []).filter((m) => !mids.has(m.id));
+  const u = db.user; db = x; db.user = u;
+  announce(nr, nm); safeRender();
+});
+initShared();
 })();
