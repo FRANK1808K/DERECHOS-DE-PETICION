@@ -6,7 +6,7 @@ Es una página web estática publicada en GitHub Pages. Los datos de ejemplo se 
 
 ## Cómo abrirlo
 
-En línea: https://frank1808k.github.io/derechos-de-peticion/ (portal ciudadano: `#ciudadano`).
+En línea: https://frank1808k.github.io/DERECHOS-DE-PETICION/ (portal ciudadano: `#ciudadano`).
 
 En el computador, sírvalo localmente:
 
@@ -54,7 +54,7 @@ El demo ya no depende de Claude. Funciona con tres servicios:
 
 | Pieza | Servicio | Qué hace |
 | --- | --- | --- |
-| Sitio web | **GitHub Pages**, en `https://frank1808k.github.io/derechos-de-peticion/` | Sirve `index.html`, `app.js`, `app.css`, `config.js`, `assets/`, `fonts/` y `vendor/`. El flujo `.github/workflows/pages.yml` lo publica en cada *push* a la rama `frankclaudecode/friendly-shannon-o6lv84`. |
+| Sitio web | **GitHub Pages**, en `https://frank1808k.github.io/DERECHOS-DE-PETICION/` | Sirve `index.html`, `app.js`, `app.css`, `config.js`, `assets/`, `fonts/` y `vendor/`. El flujo `.github/workflows/pages.yml` lo publica en cada *push* a la rama `frankclaudecode/friendly-shannon-o6lv84`. |
 | Base de datos | **Supabase**, proyecto `rhvwscuooikhruwwtdec` | Guarda lo que se radica en línea (tablas `pqrsd` y `correos`) y lo envía al instante a las pantallas de los funcionarios (Realtime). |
 | Correo | **Resend**, desde las funciones del servidor | Envía de verdad el acuse y las respuestas al correo que escribió el ciudadano. |
 
@@ -111,7 +111,7 @@ Lo que se escribe en el portal queda en la base de datos de prueba y lo ven los 
 - `vendor/supabase.js`: cliente de Supabase (supabase-js 2), copiado para no depender de otro servidor.
 - `supabase/functions/`: funciones del servidor (radicación pública y envío de correos).
 - `.github/workflows/pages.yml`: publicación en GitHub Pages.
-- `assets/`: encabezado y pie del membrete oficial (`membrete-encabezado.jpg`, `membrete-pie.jpg`), logo horizontal con NIT, emblema de la hoja, ondas del encabezado, punto de rótulo, greca y el código QR del portal ciudadano (`qr-ciudadano.png`, apunta a `https://frank1808k.github.io/derechos-de-peticion/#ciudadano`).
+- `assets/`: encabezado y pie del membrete oficial (`membrete-encabezado.jpg`, `membrete-pie.jpg`), logo horizontal con NIT, emblema de la hoja, ondas del encabezado, punto de rótulo, greca y el código QR del portal ciudadano (`qr-ciudadano.png`, apunta a `https://frank1808k.github.io/DERECHOS-DE-PETICION/#ciudadano`).
 - `fonts/`: URW Gothic, la alternativa libre de Century Gothic que usa el sistema de diseño.
 
 ## Origen del formato y de las dependencias

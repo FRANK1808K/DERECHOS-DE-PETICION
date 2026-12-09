@@ -113,7 +113,7 @@ export async function enviarResend(m: any) {
   const key = Deno.env.get('RESEND_API_KEY');
   if (!key) return { ok: false, f, err: 'El envío real aún no está configurado: falta la clave de Resend en el servidor.' };
   const from = Deno.env.get('MAIL_FROM') || 'Ventanilla Única IIAP <onboarding@resend.dev>';
-  const sitio = Deno.env.get('SITIO_URL') || 'https://frank1808k.github.io/derechos-de-peticion/';
+  const sitio = Deno.env.get('SITIO_URL') || 'https://frank1808k.github.io/DERECHOS-DE-PETICION/';
   try {
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
