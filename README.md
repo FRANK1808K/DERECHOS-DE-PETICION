@@ -2,11 +2,13 @@
 
 Prototipo navegable del sistema de correspondencia, radicación y derechos de petición del Instituto de Investigaciones Ambientales del Pacífico – IIAP, hecho para presentarlo a la Secretaría General (gestión jurídica).
 
-Es una página web estática: no necesita servidor, base de datos ni instalación. Los datos de ejemplo se guardan en el navegador (`localStorage`) y se regeneran cada día para que los vencimientos siempre se vean reales. **Todos los nombres, documentos y radicados son ficticios.** Las dependencias, los responsables y la TRD son de ejemplo.
+Es una página web estática publicada en GitHub Pages. Los datos de ejemplo se guardan en el navegador (`localStorage`) y se regeneran cada día para que los vencimientos siempre se vean reales; lo que se radica desde el portal ciudadano va a una base de datos en Supabase (ver «Dónde vive»). **Todos los nombres, documentos y radicados son ficticios.** Las dependencias, los responsables y la TRD son de ejemplo.
 
 ## Cómo abrirlo
 
-Abra `index.html` en Chrome, Edge o Firefox. Si el navegador bloquea las fuentes al abrir el archivo directo, sírvalo localmente:
+En línea: https://frank1808k.github.io/derechos-de-peticion/ (portal ciudadano: `#ciudadano`).
+
+En el computador, sírvalo localmente:
 
 ```bash
 python3 -m http.server 8000
@@ -46,18 +48,47 @@ Arriba a la derecha se cambia el perfil: **Secretaría General · Jurídica**, *
 
 Los términos corren desde el día hábil siguiente a la radicación y descuentan sábados, domingos y festivos (Ley 51 de 1983 y Semana Santa, calculados para cualquier año). **Jurídica debe validar estos términos y sus notas antes de usar el sistema en producción.**
 
+## Dónde vive
+
+El demo ya no depende de Claude. Funciona con tres servicios:
+
+| Pieza | Servicio | Qué hace |
+| --- | --- | --- |
+| Sitio web | **GitHub Pages**, en `https://frank1808k.github.io/derechos-de-peticion/` | Sirve `index.html`, `app.js`, `app.css`, `config.js`, `assets/`, `fonts/` y `vendor/`. El flujo `.github/workflows/pages.yml` lo publica en cada *push* a la rama `frankclaudecode/friendly-shannon-o6lv84`. |
+| Base de datos | **Supabase**, proyecto `rhvwscuooikhruwwtdec` | Guarda lo que se radica en línea (tablas `pqrsd` y `correos`) y lo envía al instante a las pantallas de los funcionarios (Realtime). |
+| Correo | **Resend**, desde las funciones del servidor | Envía de verdad el acuse y las respuestas al correo que escribió el ciudadano. |
+
+Cómo se reparten los permisos:
+
+- **El ciudadano no tiene cuenta.** Radica por la función `radicar`, que valida los datos, limita los envíos (10 por conexión y 3 por correo en una hora), asigna el consecutivo `2026-E-500001…`, calcula el término con los festivos y manda el acuse. Consulta su trámite con la función `consulta_ciudadano`, que solo responde si el número de radicado y el código de verificación coinciden. No puede leer las tablas.
+- **Los funcionarios inician sesión** (botón «Iniciar sesión» en la tarjeta del Tablero). Solo ven y modifican las radicaciones en línea si su correo está en la tabla `funcionarios`.
+- **Los correos reales** salen solo al correo que el peticionario escribió al radicar, y solo si autorizó la notificación electrónica. Los avisos internos (reparto, asignación, firma) se quedan en el sistema: las direcciones `@iiap.org.co` del demo son inventadas.
+- Los datos de ejemplo (tutelas, entes de control, etc.) siguen siendo locales de cada navegador.
+
+`config.js` tiene la dirección del proyecto y su clave *publishable*, que es pública por diseño: lo que se puede leer o escribir lo deciden las reglas de seguridad (RLS) de la base de datos. Si se borra `config.js`, el demo funciona como antes, solo en el navegador.
+
+### Configuración que se hace una sola vez
+
+1. **GitHub Pages:** en el repositorio, *Settings › Pages › Build and deployment › Source*: **GitHub Actions**. El siguiente *push* publica el sitio.
+2. **Funcionarios:** en Supabase, *Authentication › Users › Add user* (correo y contraseña, marcando «Auto confirm»). Luego, en *Table Editor › funcionarios*, agregue una fila con ese mismo correo. Conviene desactivar el registro libre en *Authentication › Sign In / Providers › Allow new users to sign up*, y activar la protección contra contraseñas filtradas.
+3. **Correo real con Resend:** cree la cuenta en resend.com y una *API key*. En Supabase, *Edge Functions › Secrets*, agregue `RESEND_API_KEY` con ese valor. Mientras no verifique un dominio, Resend solo entrega al correo del dueño de la cuenta y el remitente es `onboarding@resend.dev`. Para enviar a cualquier ciudadano, verifique un dominio (por ejemplo `iiap.org.co`, con los registros DNS que indica Resend) y agregue el secreto `MAIL_FROM`, por ejemplo `Ventanilla Única IIAP <ventanillaunica@iiap.org.co>`. Sin la clave, todo funciona igual y el correo queda solo en el sistema.
+
+### Código del servidor
+
+- `supabase/functions/radicar/`: radicación pública del portal ciudadano.
+- `supabase/functions/enviar-correo/`: envío real de un correo ya guardado; solo para funcionarios.
+- `supabase/functions/_shared/negocio.ts`: tipos de solicitud, términos, festivos de Colombia, textos de los correos y envío por Resend.
+
 ## Demostración en vivo con el celular
 
-1. En el computador o el proyector, abra el demo publicado en claude.ai, en el **Tablero**.
-2. Escanee el código QR de la tarjeta «Radique desde su celular». El celular debe tener sesión en claude.ai con acceso a la página.
+1. En el computador o el proyector, abra el sitio, entre al **Tablero** e inicie sesión de funcionario. La tarjeta muestra «En vivo: conectado».
+2. Escanee el código QR de la tarjeta «Radique desde su celular». El celular no necesita cuenta.
 3. En el celular, radique una solicitud con su propio correo. A los pocos segundos, el computador muestra el aviso «Nueva PQRSD en línea» y el radicado entra a la bandeja con su término calculado.
-4. En el celular, abra **Mi correo**: allí está el acuse con el número, el código y la fecha límite.
-5. En el computador, asigne, proyecte la respuesta, dé el visto bueno y fírmela como Dirección General. La respuesta llega al «Mi correo» del celular, con el oficio adjunto, y el estado cambia en **Consultar**.
-6. Para repetir la demostración, use **Borrar radicaciones en línea** en el pie de página.
+4. El acuse llega al correo real del ciudadano (si Resend está configurado) y también al buzón **Mi correo** del portal, con el número, el código y la fecha límite.
+5. En el computador, asigne, proyecte la respuesta, dé el visto bueno y fírmela como Dirección General. La respuesta sale al correo del ciudadano con el oficio, llega a **Mi correo** del celular y el estado cambia en **Consultar**.
+6. Para repetir la demostración, use **Borrar radicaciones en línea** en el pie de página (con la sesión iniciada, borra también la base de datos).
 
-Cómo funciona: lo que se radica desde el portal ciudadano y todo lo que se hace con ese radicado se guarda en la base de datos compartida del artefacto, y cada pantalla abierta lo recibe al instante. Los datos de ejemplo siguen siendo locales de cada navegador. **Lo que se escriba en el portal lo pueden leer quienes tengan acceso a la página**, así que conviene usar datos de prueba. Abierto como archivo local, el demo se sincroniza solo entre pestañas del mismo navegador.
-
-Los correos son simulados: se ven en el demo pero no salen a Internet. El código ya trae, apagado, el envío real por el conector de Gmail de quien usa el demo; se enciende declarando ese conector en la página publicada.
+Lo que se escribe en el portal queda en la base de datos de prueba y lo ven los funcionarios autorizados, así que conviene usar datos de prueba o datos propios con consentimiento.
 
 ## Guion sugerido para la presentación (10 minutos)
 
@@ -76,7 +107,11 @@ Los correos son simulados: se ven en el demo pero no salen a Internet. El códig
 ## Archivos
 
 - `index.html`, `app.css`, `app.js`: la aplicación.
-- `assets/`: encabezado y pie del membrete oficial (`membrete-encabezado.jpg`, `membrete-pie.jpg`), logo horizontal con NIT, emblema de la hoja, ondas del encabezado, punto de rótulo, greca y el código QR del portal ciudadano (`qr-ciudadano.png`, apunta a la página publicada).
+- `config.js`: conexión pública a Supabase y dirección del sitio.
+- `vendor/supabase.js`: cliente de Supabase (supabase-js 2), copiado para no depender de otro servidor.
+- `supabase/functions/`: funciones del servidor (radicación pública y envío de correos).
+- `.github/workflows/pages.yml`: publicación en GitHub Pages.
+- `assets/`: encabezado y pie del membrete oficial (`membrete-encabezado.jpg`, `membrete-pie.jpg`), logo horizontal con NIT, emblema de la hoja, ondas del encabezado, punto de rótulo, greca y el código QR del portal ciudadano (`qr-ciudadano.png`, apunta a `https://frank1808k.github.io/derechos-de-peticion/#ciudadano`).
 - `fonts/`: URW Gothic, la alternativa libre de Century Gothic que usa el sistema de diseño.
 
 ## Origen del formato y de las dependencias
@@ -86,4 +121,4 @@ Los correos son simulados: se ven en el demo pero no salen a Internet. El códig
 
 ## Para pasar a producción
 
-Este demo prueba el flujo y la experiencia. Un sistema real necesitará, entre otros: autenticación institucional y roles, base de datos con respaldo, almacenamiento de los PDF escaneados, firma electrónica o digital certificada, envío real de correos y acuses, la estructura orgánica y la TRD aprobadas del IIAP, el formulario web público de PQRSD, y los requisitos del Archivo General de la Nación para el Sistema de Gestión de Documentos Electrónicos de Archivo (SGDEA).
+Este demo prueba el flujo y la experiencia. Un sistema real necesitará, entre otros: autenticación institucional con roles por dependencia (hoy hay inicio de sesión y una lista de funcionarios), pasar también los radicados internos a la base de datos con respaldo, almacenamiento de los PDF escaneados, firma electrónica o digital certificada, un dominio verificado para el correo, la estructura orgánica y la TRD aprobadas del IIAP, protección antirrobots en el formulario público, y los requisitos del Archivo General de la Nación para el Sistema de Gestión de Documentos Electrónicos de Archivo (SGDEA).

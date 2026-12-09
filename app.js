@@ -741,7 +741,7 @@ function shell() {
     const exact = db.radicados.find((r) => r.id.toLowerCase() === q.toLowerCase() || r.id.endsWith(q));
     go(exact ? `#/exp/${exact.id}` : `#/bandeja?f=todos&q=${encodeURIComponent(q)}`);
   };
-  $('#reset').onclick = () => { try { localStorage.removeItem(KEY); } catch (e) { /* ignorar */ } db = seed(); wiz = null; ['pqrsd', 'correos'].forEach((c) => mergeDocs(c, SH.last[c], false)); save(); shell(); go('#/inicio'); toast('Demo restablecido con los datos de ejemplo'); };
+  $('#reset').onclick = () => { try { localStorage.removeItem(KEY); } catch (e) { /* ignorar */ } db = seed(); wiz = null; save(); if (SB.staff) loadAll(); else startPoll(); shell(); go('#/inicio'); toast('Demo restablecido con los datos de ejemplo'); };
   $('#clearweb').onclick = clearShared;
 }
 
@@ -1213,7 +1213,7 @@ function viewExp(main, rt) {
             ${r.borrador && !resp ? `<tr class="clickable" data-doc="borrador"><td style="color:#c99c00">${ICON.doc}</td><td><b>Proyecto de respuesta</b> (borrador)<div class="muted">Proyectó ${esc(r.borrador.proyecto)}${r.borrador.reviso ? ` · Vo. Bo. ${esc(r.borrador.reviso)}` : ''}</div></td><td class="num"><span class="btn btn-text btn-sm">Ver</span></td></tr>` : ''}
           </tbody></table></div></section>
 
-        ${(() => { const ms = (db.correos || []).filter((x) => x.radicado === r.id).sort((a, b) => b.f.localeCompare(a.f)); return `<section class="card"><div class="card-head">${rotulo('Correos enviados')}<span class="right caption">Notificaciones automáticas de este radicado</span></div><div class="card-body" style="padding:0">${ms.length ? `<table class="data"><tbody>${ms.map((x) => `<tr class="clickable" data-go="#/correos?m=${x.id}"><td style="width:36px;color:var(--verde-iiap)">${ICON.mail}</td><td><b>${esc(x.asunto)}</b><div class="muted">${x.interno ? 'Interno' : 'Al ciudadano'} · ${esc(x.para)} · ${fmtDT(x.f)}${x.real && x.real.ok ? ' · enviado también por Gmail' : ''}</div></td><td class="num"><span class="btn btn-text btn-sm">Abrir</span></td></tr>`).join('')}</tbody></table>` : `<p class="body-s muted" style="padding:16px 24px;margin:0">${r.notifElectronica === false || !r.remitente.email ? 'El remitente no autorizó la notificación por correo electrónico: se notifica en físico.' : 'Aún no hay correos para este radicado.'}</p>`}</div></section>`; })()}
+        ${(() => { const ms = (db.correos || []).filter((x) => x.radicado === r.id).sort((a, b) => b.f.localeCompare(a.f)); return `<section class="card"><div class="card-head">${rotulo('Correos enviados')}<span class="right caption">Notificaciones automáticas de este radicado</span></div><div class="card-body" style="padding:0">${ms.length ? `<table class="data"><tbody>${ms.map((x) => `<tr class="clickable" data-go="#/correos?m=${x.id}"><td style="width:36px;color:var(--verde-iiap)">${ICON.mail}</td><td><b>${esc(x.asunto)}</b><div class="muted">${x.interno ? 'Interno' : 'Al ciudadano'} · ${esc(x.para)} · ${fmtDT(x.f)}${x.real && x.real.ok ? ' · enviado por correo' : x.real && !x.interno ? ' · solo en el sistema' : ''}</div></td><td class="num"><span class="btn btn-text btn-sm">Abrir</span></td></tr>`).join('')}</tbody></table>` : `<p class="body-s muted" style="padding:16px 24px;margin:0">${r.notifElectronica === false || !r.remitente.email ? 'El remitente no autorizó la notificación por correo electrónico: se notifica en físico.' : 'Aún no hay correos para este radicado.'}</p>`}</div></section>`; })()}
         <section class="card" data-tour="traza"><div class="card-head">${rotulo('Trazabilidad')}<span class="right caption">Registro inalterable de cada actuación</span></div><div class="card-body">
           <ul class="timeline">${r.historial.slice().reverse().map((h, i) => `<li class="${i === 0 ? 'first' : ''}"><span class="dot"></span><div class="when">${fmtDT(h.f)}</div><div class="what">${esc(h.t)}</div><div class="note"><span class="muted">${esc(h.a)}</span>${h.n ? ` — ${esc(h.n)}` : ''}</div></li>`).join('')}</ul>
         </div></section>
@@ -1644,7 +1644,7 @@ function mail(o) {
   };
   db.correos.push(m);
   const e = byId(o.radicado);
-  if (!m.interno && e && e.correoReal) setTimeout(() => sendReal(m), 60);
+  if (!m.interno && isShared(e)) SB.outbox.add(m.id);
   return m;
 }
 function mailAcuse(r) {
@@ -1683,37 +1683,11 @@ function mailSalida(s, e) {
     cuerpo: `Respetado(a) ${s.dest.nombre}:\n\nAdjuntamos la comunicación oficial No. ${s.id} del ${fmtDate(new Date(s.fecha))}, firmada electrónicamente por ${s.firmante}, en relación con su radicado ${e.id}.\n\n${txt}\n\nPuede verificar la autenticidad del documento en el portal ciudadano con el radicado ${e.id} y el código de verificación ${e.codigo}.\n\n${FIRMA_VU}` });
 }
 
-/** Correo real por el conector de Gmail de quien usa el demo (opcional). */
-let MCP = null;
-function mailHTML(m) {
-  const body = esc(m.cuerpo).replace(/\n/g, '<br>');
-  return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:620px;color:#1e2622">
-    <div style="background:#0e6a37;color:#fff;padding:14px 20px;font-size:16px;font-weight:bold">IIAP · Ventanilla Única</div>
-    <div style="height:5px;background:#97bd56"></div>
-    <div style="padding:20px;font-size:14px;line-height:1.6">${body}
-    ${m.adjuntos.length ? `<p style="margin-top:18px;padding:10px 12px;background:#e3eee8;border-radius:6px">Documento en el sistema: <b>${m.adjuntos.map((a) => esc(a.n)).join(', ')}</b>. Consúltelo en el portal ciudadano con su radicado y código.</p>` : ''}</div>
-    <div style="padding:12px 20px;font-size:12px;color:#5e6862;border-top:1px solid #dad7cd">Correo de demostración del sistema de Ventanilla Única del IIAP. El radicado es de prueba.</div></div>`;
-}
-async function sendReal(m) {
-  const done = (ok, t) => { m.real = ok ? { ok: true, f: nowISO() } : { ok: false, err: t }; save(); safeRender(); toast(ok ? `Correo real enviado por Gmail a ${m.para}` : t); };
-  if (!MCP) return done(false, 'Esta vista no tiene conexión con Gmail: el correo quedó solo en el demo.');
-  try {
-    await MCP.callTool('Gmail', 'send_message', { to: [m.para], subject: `[DEMO] ${m.asunto}`, htmlBody: mailHTML(m), body: m.cuerpo });
-    done(true);
-  } catch (e) {
-    const c = e && e.code;
-    done(false, c === 'server_not_connected' ? 'Gmail no está conectado: agréguelo en claude.ai › Configuración › Conectores. El correo quedó solo en el demo.'
-      : c === 'needs_reauth' ? 'Vuelva a conectar Gmail en claude.ai › Configuración › Conectores. El correo quedó solo en el demo.'
-        : c === 'approval_required' || c === 'not_in_manifest' ? 'No se autorizó el envío por Gmail: el correo quedó solo en el demo.'
-          : 'No se pudo enviar por Gmail: el correo quedó solo en el demo.');
-  }
-}
-
 /** Correo listo para leer: encabezado, texto y adjuntos. */
 function mailBodyHTML(m) {
   return `<div class="mail-band"></div><h2 class="mail-h">${esc(m.asunto)}</h2>
     <div class="mail-meta"><span>De</span><b>${esc(m.de)}</b><span>Para</span><span><b>${esc(m.paraNombre)}</b> &lt;${esc(m.para)}&gt;</span><span>Fecha</span><span>${fmtDT(m.f)}</span>
-    ${m.real ? `<span>Envío</span><span>${m.real.ok ? `<b style="color:var(--verde-medio)">Enviado también como correo real por Gmail</b> · ${fmtDT(m.real.f)}` : esc(m.real.err)}</span>` : ''}</div>
+    ${m.real && (m.real.ok || !route().view.startsWith('ciudadano')) ? `<span>Envío</span><span>${m.real.ok ? `<b style="color:var(--verde-medio)">Entregado al servicio de correo</b> · ${fmtDT(m.real.f)}` : `Solo en el sistema: ${esc(m.real.err)}`}</span>` : ''}</div>
     <div class="mail-txt">${esc(m.cuerpo)}</div>
     ${m.adjuntos.length ? `<div>${m.adjuntos.map((a) => `<button class="att" data-att="${esc(a.tipo)}" data-id="${esc(a.id)}">${ICON.doc}<span>${esc(a.n)}</span></button>`).join('')}</div>` : ''}`;
 }
@@ -1748,7 +1722,7 @@ function viewCorreos(main, rt) {
     ${list.length ? `<div class="mailbox">
       <div class="mail-list" role="list">${list.map((m) => `<a role="listitem" class="mail-row${sel && sel.id === m.id ? ' on' : ''}" href="#/correos?f=${f}&m=${m.id}">
         <span class="mail-av${m.interno ? ' int' : ''}">${m.interno ? 'INT' : initials(m.paraNombre || m.para)}</span>
-        <span style="min-width:0"><span class="to">${m.interno ? 'Interno · ' : ''}${esc(m.paraNombre || m.para)}</span><span class="sub">${esc(m.asunto)}</span><span class="to mono">${esc(m.radicado)}${m.real && m.real.ok ? ' · Gmail' : ''}</span></span>
+        <span style="min-width:0"><span class="to">${m.interno ? 'Interno · ' : ''}${esc(m.paraNombre || m.para)}</span><span class="sub">${esc(m.asunto)}</span><span class="to mono">${esc(m.radicado)}${m.real && m.real.ok ? ' · enviado' : ''}</span></span>
         <span class="t">${fmtShort(new Date(m.f))}<br>${hhmm(m.f)}</span></a>`).join('')}</div>
       <div class="mail-read">${sel ? `${mailBodyHTML(sel)}<div class="mt-4"><a class="btn btn-secondary btn-sm" href="#/exp/${encodeURIComponent(sel.radicado)}">${ICON.doc}Abrir expediente ${esc(sel.radicado)}</a></div>` : ''}</div>
     </div>` : '<div class="recuadro">' + rotulo('Sin correos') + '<p>Aún no hay correos en este filtro.</p></div>'}
@@ -1757,52 +1731,95 @@ function viewCorreos(main, rt) {
 }
 
 // ======================================================================
-// Sincronización en vivo entre dispositivos (base de datos del artefacto)
+// Sincronización en vivo con Supabase (funcionarios y portal ciudadano)
 // ======================================================================
-const ARTIFACT_URL = 'https://claude.ai/artifact/19Sa4v5H7JxFxMgRb3nEQL';
-const SH = { db: null, state: 'init', got: false, sent: {}, seen: { pqrsd: new Set(), correos: new Set() }, last: { pqrsd: [], correos: [] } };
+const CFG = window.IIAP_CONFIG || {};
+const SITIO = (CFG.sitio || '').replace(/\/?$/, '/');
+const SB = { cli: null, state: 'local', user: null, staff: false, sent: {}, pending: {}, seen: { pqrsd: new Set(), correos: new Set() }, outbox: new Set(), chan: null, poll: null };
 function isShared(r) { if (!r) return false; if (r.web) return true; const e = r.entradaId && byId(r.entradaId); return !!(e && e.web); }
 function sharedId(tipo, fecha) {
   const d = new Date(fecha || Date.now()); const y = d.getFullYear();
-  let n = 100000 + (Math.floor((d - new Date(y, 0, 1)) / 1000) % 900000);
+  let n = 100000 + (Math.floor((d - new Date(y, 0, 1)) / 1000) % 400000);
   while (byId(`${y}-${tipo}-${pad(n, 6)}`)) n++;
   return `${y}-${tipo}-${pad(n, 6)}`;
 }
+function store() { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* ignorar */ } }
+async function errText(error, fallback) {
+  try { const b = await error.context.json(); if (b && b.error) return b.error; } catch (e) { /* sin cuerpo */ }
+  return fallback;
+}
+
+/** Escritura: solo funcionarios autorizados, y solo lo que cambió. */
 function put(col, obj) {
   const k = `${col}/${obj.id}`; const j = JSON.stringify(obj);
-  if (SH.sent[k] === j) return;
-  SH.sent[k] = j; SH.seen[col].add(obj.id);
-  try { SH.db.collection(col).doc(obj.id).set(JSON.parse(j)).catch(() => { delete SH.sent[k]; }); } catch (e) { delete SH.sent[k]; }
+  if (SB.sent[k] === j) return;
+  SB.sent[k] = j; SB.pending[k] = j; SB.seen[col].add(obj.id);
+  const data = JSON.parse(j);
+  const row = col === 'correos' ? { id: obj.id, radicado: obj.radicado, data } : { id: obj.id, data };
+  SB.cli.from(col).upsert(row).then(({ error }) => {
+    if (SB.pending[k] === j) delete SB.pending[k];
+    if (error) { if (SB.sent[k] === j) delete SB.sent[k]; toast('No se pudo guardar en la base de datos en línea. Revise la conexión.'); return; }
+    if (col === 'correos' && SB.outbox.has(obj.id)) { SB.outbox.delete(obj.id); sendMail(obj.id); }
+  }, () => { if (SB.pending[k] === j) delete SB.pending[k]; if (SB.sent[k] === j) delete SB.sent[k]; });
 }
 function pushShared() {
-  if (!SH.db) return;
+  if (!SB.staff) return;
   db.radicados.forEach((r) => { if (isShared(r)) put('pqrsd', r); });
   (db.correos || []).forEach((m) => { if (isShared(byId(m.radicado))) put('correos', m); });
 }
-const validDoc = (col, x) => (col === 'pqrsd'
+/** Envío real por Resend: lo hace la función del servidor, solo al correo del peticionario. */
+async function sendMail(id) {
+  const { data, error } = await SB.cli.functions.invoke('enviar-correo', { body: { id } });
+  let real = data && data.real;
+  if (error) real = { ok: false, f: nowISO(), err: await errText(error, 'No se pudo contactar el servicio de correo.') };
+  const m = (db.correos || []).find((x) => x.id === id);
+  if (m && real) { m.real = real; SB.sent[`correos/${id}`] = JSON.stringify(m); store(); safeRender(); }
+  if (real) toast(real.ok ? `Correo enviado a ${m ? m.para : 'el peticionario'}` : `El correo quedó en el sistema pero no salió: ${real.err}`);
+}
+
+const validDoc = (col, x) => !!x && (col === 'pqrsd'
   ? /^\d{4}-[ES]-\d{6}$/.test(x.id) && (x.tipo === 'E' ? !!CLASES[x.clase] && !!x.remitente && Array.isArray(x.historial) && Array.isArray(x.anexos) : x.tipo === 'S' && !!x.dest) && /^[A-Z0-9]{5}$/.test(x.codigo || '')
   : /^M[a-z0-9]+$/.test(x.id) && typeof x.cuerpo === 'string' && Array.isArray(x.adjuntos) && /^\d{4}-[ES]-\d{6}$/.test(x.radicado || ''));
-function mergeDocs(col, docs, fresh) {
-  docs = docs.filter((x) => validDoc(col, x));
+function mergeDocs(col, docs) {
   const arr = col === 'pqrsd' ? db.radicados : (db.correos || (db.correos = []));
-  const out = { changed: false, nuevos: [] }; const remote = new Set();
-  docs.forEach((x) => {
-    const j = JSON.stringify(x); remote.add(x.id); SH.seen[col].add(x.id); SH.sent[`${col}/${x.id}`] = j;
+  const out = { changed: false, nuevos: [] };
+  (docs || []).filter((x) => validDoc(col, x)).forEach((x) => {
+    const k = `${col}/${x.id}`; const j = JSON.stringify(x); SB.seen[col].add(x.id);
+    if (SB.pending[k] && SB.pending[k] !== j) return; // va en camino una versión más nueva de este equipo
+    SB.sent[k] = j;
     const i = arr.findIndex((y) => y.id === x.id);
     if (i < 0) { const c = JSON.parse(j); arr.push(c); out.nuevos.push(c); out.changed = true; }
     else if (JSON.stringify(arr[i]) !== j) { arr[i] = JSON.parse(j); out.changed = true; }
   });
-  if (fresh) for (let i = arr.length - 1; i >= 0; i--) { const id = arr[i].id; if (SH.seen[col].has(id) && !remote.has(id)) { arr.splice(i, 1); SH.seen[col].delete(id); out.changed = true; } }
   return out;
 }
-function onSnap(col, snap) {
-  const docs = snap.docs.map((x) => x.data()).filter((x) => x && x.id);
-  SH.last[col] = docs;
-  const res = mergeDocs(col, docs, !(snap.metadata && snap.metadata.fromCache));
+/** Carga completa: lo que está en línea manda sobre la copia de este navegador. */
+async function loadAll() {
+  const [a, b] = await Promise.all([SB.cli.from('pqrsd').select('data'), SB.cli.from('correos').select('data')]);
+  if (a.error || b.error) { SB.state = 'error'; safeRender(); return; }
+  const shared = new Set(db.radicados.filter(isShared).map((r) => r.id));
+  const ra = mergeDocs('pqrsd', a.data.map((x) => x.data));
+  const rb = mergeDocs('correos', b.data.map((x) => x.data));
+  const ids = new Set(a.data.map((x) => x.data && x.data.id)); const mids = new Set(b.data.map((x) => x.data && x.data.id));
+  const n0 = db.radicados.length + db.correos.length;
+  db.radicados = db.radicados.filter((r) => !(shared.has(r.id) && !ids.has(r.id)));
+  db.correos = db.correos.filter((m) => !(shared.has(m.radicado) && !mids.has(m.id)));
+  const borrados = n0 !== db.radicados.length + db.correos.length;
+  SB.state = 'on';
+  if (ra.changed || rb.changed || borrados) store();
+  pushShared(); safeRender();
+}
+function onChange(col, p) {
+  let res;
+  if (p.eventType === 'DELETE') {
+    const id = p.old && p.old.id; const arr = col === 'pqrsd' ? db.radicados : (db.correos || []);
+    const i = id ? arr.findIndex((x) => x.id === id) : -1;
+    if (i < 0) return;
+    arr.splice(i, 1); SB.seen[col].delete(id); delete SB.sent[`${col}/${id}`];
+    res = { changed: true, nuevos: [] };
+  } else res = mergeDocs(col, [p.new && p.new.data]);
   if (!res.changed) return;
-  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { /* ignorar */ }
-  announce(col === 'pqrsd' ? res.nuevos : [], col === 'correos' ? res.nuevos : []);
-  safeRender();
+  store(); announce(col === 'pqrsd' ? res.nuevos : [], col === 'correos' ? res.nuevos : []); safeRender();
 }
 function announce(nuevosR, nuevosM) {
   if (route().view.startsWith('ciudadano')) {
@@ -1822,38 +1839,114 @@ function safeRender() {
   if (v === 'ciudadano' && cit && !cit.done) return;
   const y = window.scrollY; render(); window.scrollTo(0, y);
 }
-async function initShared() {
-  const ok = () => window.claude && typeof window.claude.use === 'function';
-  if (!EMBED && !ok()) { SH.state = 'local'; safeRender(); return; }
-  for (let i = 0; i < 30 && !ok(); i++) await new Promise((r) => setTimeout(r, 100));
-  if (!ok()) { SH.state = 'local'; safeRender(); return; }
-  SH.state = 'connecting'; safeRender();
-  // Gmail solo se ofrece si la página lo tiene declarado y quien la ve lo tiene conectado.
-  window.claude.use('mcp').then(async (x) => {
-    if (!x) return;
-    try { const l = await x.listTools(); if (l.servers.some((v) => v.server === 'Gmail' && v.tools.some((t) => t.name === 'send_message'))) { MCP = x; safeRender(); } } catch (e) { MCP = null; }
-  }).catch(() => { MCP = null; });
-  let d = null; try { d = await window.claude.use('db'); } catch (e) { d = null; }
-  if (!d) { SH.state = 'off'; safeRender(); return; }
-  SH.db = d; SH.state = 'on';
-  const timer = setTimeout(() => { if (!SH.got) { SH.state = 'slow'; safeRender(); } }, 10000);
-  ['pqrsd', 'correos'].forEach((col) => {
-    try { d.collection(col).onSnapshot((snap) => { SH.got = true; clearTimeout(timer); if (SH.state !== 'on') SH.state = 'on'; onSnap(col, snap); }, () => { SH.state = 'error'; safeRender(); }); } catch (e) { SH.state = 'error'; }
-  });
-  pushShared(); safeRender();
+
+function startLive() {
+  stopLive();
+  SB.state = 'connecting'; safeRender();
+  SB.chan = SB.cli.channel('ventanilla')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'pqrsd' }, (p) => onChange('pqrsd', p))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'correos' }, (p) => onChange('correos', p))
+    .subscribe((st) => {
+      if (st === 'SUBSCRIBED') loadAll();
+      else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') { SB.state = 'error'; safeRender(); }
+    });
 }
+function stopLive() { if (SB.chan) { SB.cli.removeChannel(SB.chan); SB.chan = null; } }
+async function onSession(session) {
+  const u = session && session.user ? session.user : null;
+  if (u && SB.user && SB.user.id === u.id && SB.staff) return; // solo se renovó el token
+  SB.user = u; SB.staff = false;
+  if (!u) { stopLive(); SB.state = 'login'; safeRender(); return; }
+  SB.state = 'connecting'; safeRender();
+  const { data, error } = await SB.cli.from('funcionarios').select('email').limit(1);
+  if (error) { SB.state = 'error'; safeRender(); return; }
+  if (!data.length) { SB.state = 'nostaff'; safeRender(); return; }
+  SB.staff = true; startLive();
+}
+/** El ciudadano no tiene cuenta: consulta lo suyo con radicado y código. */
+async function fetchCz(pares) {
+  if (!SB.cli || !pares.length) return { changed: false, nuevos: [] };
+  const { data, error } = await SB.cli.rpc('consulta_ciudadano', { pares });
+  if (error || !data) return { changed: false, nuevos: [] };
+  const a = mergeDocs('pqrsd', data.radicados); const b = mergeDocs('correos', data.correos);
+  if (a.changed || b.changed) store();
+  return { changed: a.changed || b.changed, nuevos: b.nuevos };
+}
+async function pollCz() {
+  if (!route().view.startsWith('ciudadano')) { clearInterval(SB.poll); SB.poll = null; return; }
+  if (document.hidden) return;
+  const res = await fetchCz(czGet().mios.map((x) => ({ id: x.id, codigo: x.codigo })));
+  if (!res.changed) return;
+  announce([], res.nuevos); safeRender();
+}
+function startPoll() { if (SB.poll || !SB.cli || !route().view.startsWith('ciudadano')) return; SB.poll = setInterval(pollCz, 8000); pollCz(); }
+function initSB() {
+  if (!CFG.supabaseUrl || !CFG.supabaseKey || !window.supabase) { SB.state = 'local'; return; }
+  SB.cli = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey, { auth: { persistSession: true, autoRefreshToken: true, storageKey: 'iiap-vu-sesion' } });
+  SB.state = 'connecting';
+  // Las llamadas a la base de datos se hacen fuera del aviso de sesión para no bloquearlo.
+  SB.cli.auth.onAuthStateChange((ev, session) => { setTimeout(() => onSession(session), 0); });
+  startPoll();
+}
+
+function loginModal() {
+  openModal({ title: 'Iniciar sesión', sub: 'Funcionarios autorizados de la Ventanilla Única',
+    body: `<form id="lg" novalidate><div class="field"><label for="lg-e">Correo institucional</label><input class="input" id="lg-e" type="email" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
+      <div class="field"><label for="lg-p">Contraseña</label><input class="input" id="lg-p" type="password" autocomplete="current-password"></div>
+      <p class="err-msg" id="lg-err" role="alert" hidden></p><button hidden></button></form>`,
+    foot: '<button class="btn btn-text" data-close>Cancelar</button><button class="btn btn-primary" id="lg-ok">Entrar</button>',
+    onMount: (el) => {
+      const go2 = async (ev) => {
+        if (ev) ev.preventDefault();
+        const b = $('#lg-ok', el); const e = $('#lg-err', el);
+        const email = $('#lg-e', el).value.trim(); const password = $('#lg-p', el).value;
+        if (!email || !password) { e.textContent = 'Escriba su correo y su contraseña.'; e.hidden = false; return; }
+        b.disabled = true; b.textContent = 'Entrando…';
+        const { error } = await SB.cli.auth.signInWithPassword({ email, password });
+        if (error) { b.disabled = false; b.textContent = 'Entrar'; e.textContent = /invalid/i.test(error.message) ? 'El correo o la contraseña no son correctos.' : 'No se pudo iniciar sesión. Intente de nuevo.'; e.hidden = false; return; }
+        closeModal(); toast('Sesión iniciada'); render();
+      };
+      $('#lg', el).onsubmit = go2; $('#lg-ok', el).onclick = go2;
+    } });
+}
+async function logout() {
+  await SB.cli.auth.signOut();
+  // En un equipo compartido no deben quedar datos de ciudadanos.
+  const ids = new Set(db.radicados.filter(isShared).map((r) => r.id));
+  db.radicados = db.radicados.filter((r) => !ids.has(r.id));
+  db.correos = (db.correos || []).filter((m) => !ids.has(m.radicado));
+  SB.sent = {}; SB.seen = { pqrsd: new Set(), correos: new Set() };
+  store(); render(); toast('Sesión cerrada');
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-sb]'); if (!b || !SB.cli) return;
+  if (b.dataset.sb === 'login') loginModal(); else if (b.dataset.sb === 'logout') logout();
+});
+
 function liveState() {
-  return { on: ['En vivo: conectado', 'on'], connecting: ['Conectando…', ''], slow: ['La conexión en vivo tarda en responder', ''], error: ['Sin conexión en vivo', 'off'], off: ['Sin conexión en vivo: inicie sesión en claude.ai', 'off'], local: ['Modo local: se sincroniza entre pestañas de este navegador', ''], init: ['Conectando…', ''] }[SH.state] || ['', ''];
+  const quien = SB.user && SB.user.email ? ` como ${SB.user.email}` : '';
+  return {
+    on: [`En vivo: conectado${quien}`, 'on'], connecting: ['Conectando…', ''], error: ['Sin conexión en vivo: revise la red', 'off'],
+    login: ['Inicie sesión de funcionario para ver las radicaciones en línea', 'off'], nostaff: [`Su usuario${quien} no está autorizado como funcionario`, 'off'],
+    local: ['Modo local: sin base de datos, se sincroniza solo entre pestañas de este navegador', ''],
+  }[SB.state] || ['', ''];
 }
 function clearShared() {
+  const enLinea = SB.staff;
   openModal({ title: 'Borrar las radicaciones en línea', sub: 'Para empezar otra demostración',
-    body: '<p>Se borran, en todos los dispositivos, las solicitudes radicadas desde el portal ciudadano, sus respuestas y sus correos. Los datos de ejemplo no cambian.</p>',
+    body: `<p>${enLinea ? 'Se borran de la base de datos, en todos los equipos,' : 'Se borran de este navegador'} las solicitudes radicadas desde el portal ciudadano, sus respuestas y sus correos. Los datos de ejemplo no cambian.</p>${!enLinea && SB.cli ? '<p class="body-s muted">Para borrarlas de la base de datos, inicie sesión de funcionario.</p>' : ''}`,
     foot: '<button class="btn btn-text" data-close>Cancelar</button><button class="btn btn-primary" id="m-ok">Borrar</button>',
-    onMount: (el) => $('#m-ok', el).onclick = () => {
+    onMount: (el) => $('#m-ok', el).onclick = async () => {
+      const b = $('#m-ok', el); b.disabled = true;
+      if (enLinea) {
+        const r1 = await SB.cli.from('correos').delete().neq('id', '');
+        const r2 = await SB.cli.from('pqrsd').delete().neq('id', '');
+        if (r1.error || r2.error) { b.disabled = false; toast('No se pudieron borrar en línea. Intente de nuevo.'); return; }
+      }
       const ids = new Set(db.radicados.filter(isShared).map((r) => r.id));
       db.radicados = db.radicados.filter((r) => !ids.has(r.id));
       db.correos = (db.correos || []).filter((m) => !ids.has(m.radicado));
-      if (SH.db) ['pqrsd', 'correos'].forEach((col) => { [...SH.seen[col]].forEach((id) => { try { SH.db.collection(col).doc(id).delete().catch(() => {}); } catch (e) { /* ignorar */ } delete SH.sent[`${col}/${id}`]; }); SH.seen[col].clear(); });
+      SB.sent = {}; SB.seen = { pqrsd: new Set(), correos: new Set() };
       cit = null; czMsg = null; czq = null; save(); closeModal(); render(); toast('Radicaciones en línea borradas');
     } });
 }
@@ -1862,14 +1955,16 @@ function clearShared() {
 function liveCardHTML() {
   const [txt, cls] = liveState();
   const hoy = db.radicados.filter((r) => r.web && r.tipo === 'E' && ymd(new Date(r.fecha)) === ymd(TODAY));
+  const url = SITIO ? `${SITIO.replace(/^https?:\/\//, '')}#ciudadano` : '';
+  const ses = !SB.cli ? '' : SB.user ? '<button class="btn btn-text btn-sm" data-sb="logout">Cerrar sesión</button>' : '<button class="btn btn-secondary btn-sm" data-sb="login">Iniciar sesión</button>';
   return `<section class="card live-card" data-tour="envivo">
     <div class="live-qr"><img src="assets/qr-ciudadano.png" alt="Código QR que abre el portal ciudadano en el celular"><span>Escanee con la cámara</span></div>
     <div>
-      <div class="live-state ${cls}"><span class="pulse"></span>${esc(txt)}</div>
+      <div class="flex wrap-gap" style="align-items:center"><div class="live-state ${cls}"><span class="pulse"></span>${esc(txt)}</div>${ses}</div>
       <h2 class="h2 mt-2">Radique desde su celular y véalo llegar aquí</h2>
-      <p class="mt-2" style="max-width:640px">Llene el formulario como cualquier ciudadano, con su propio correo. La solicitud entra a esta bandeja al instante, con número de radicado y término calculado, y el acuse llega al buzón del ciudadano. Cada paso que dé el Instituto le llega también por correo.</p>
+      <p class="mt-2" style="max-width:640px">Llene el formulario como cualquier ciudadano, con su propio correo. La solicitud entra a esta bandeja al instante, con número de radicado y término calculado, y el acuse llega al correo del ciudadano. Cada paso que dé el Instituto le llega también por correo.</p>
       <div class="flex wrap-gap mt-4"><a class="btn btn-primary" href="#ciudadano">${ICON.person}Abrir el portal ciudadano</a><a class="btn btn-secondary" href="#/correos">${ICON.mail}Ver los correos</a>${hoy.length ? `<a class="btn btn-text" href="#/exp/${hoy[hoy.length - 1].id}">${plural(hoy.length, 'radicada en línea hoy', 'radicadas en línea hoy')} · ver la última</a>` : ''}</div>
-      <p class="caption mt-2">El celular abre ${esc(ARTIFACT_URL.replace('https://', ''))} y necesita una sesión de claude.ai con acceso a esta página.</p>
+      ${url ? `<p class="caption mt-2">El celular abre ${esc(url)}. El ciudadano no necesita cuenta.</p>` : ''}
     </div></section>`;
 }
 
@@ -1892,7 +1987,7 @@ const CZ_DESC = {
   denuncia: 'Informe una posible irregularidad. Puede hacerse sin identificarse.',
 };
 function newCit() {
-  return { step: 0, errors: {}, done: null, d: { clase: '', tipoPersona: 'natural', nombre: '', docTipo: 'CC', doc: '', email: czGet().email || '', tel: '', municipio: 'Quibdó, Chocó', notif: true, habeas: false, asunto: '', descripcion: '', archivos: [], real: false } };
+  return { step: 0, errors: {}, done: null, d: { clase: '', tipoPersona: 'natural', nombre: '', docTipo: 'CC', doc: '', email: czGet().email || '', tel: '', municipio: 'Quibdó, Chocó', notif: true, habeas: false, asunto: '', descripcion: '', archivos: [] } };
 }
 function citShell() {
   $('#app').innerHTML = `<div class="cz">
@@ -1928,7 +2023,7 @@ function czRadicar(main) {
     </fieldset>${err('clase')}`;
   } else if (s === 1) {
     body = `<div class="cz-q">Sus datos</div>
-      <p class="caption cz-aviso">Es un demo: lo que escriba aquí lo pueden ver las personas que abran esta página. Use datos de prueba, o los suyos si está de acuerdo.</p>
+      <p class="caption cz-aviso">Es un demo: lo que escriba queda en la base de datos de prueba del IIAP y lo ven los funcionarios que hacen la demostración. Use datos de prueba, o los suyos si está de acuerdo.</p>
       <div class="cz-seg" role="radiogroup" aria-label="Tipo de persona">${[['natural', 'Persona natural'], ['juridica', 'Empresa u organización'], ['anonimo', 'Anónimo']].map(([k, t]) => `<label class="${d.tipoPersona === k ? 'on' : ''}"><input type="radio" name="tp" value="${k}"${d.tipoPersona === k ? ' checked' : ''}>${t}</label>`).join('')}</div>
       ${anon ? `<div class="recuadro oro">${rotulo('Solicitud anónima')}<p class="body-s">Sin datos de contacto no podremos enviarle la respuesta. Guarde el número de radicado y el código para consultarla en este portal.</p></div>` : `
       ${inp('nombre', d.tipoPersona === 'juridica' ? 'Razón social <span class="req">*</span>' : 'Nombre completo <span class="req">*</span>', 'autocomplete="name"')}
@@ -1953,13 +2048,13 @@ function czRadicar(main) {
         <dt>Asunto</dt><dd class="normal">${esc(d.asunto)}</dd>
         ${d.archivos.length ? `<dt>Adjuntos</dt><dd class="normal">${d.archivos.map((a) => esc(a.n)).join(', ')}</dd>` : ''}</dl>
       <div class="recuadro oro mt-4">${rotulo('Fecha máxima de respuesta')}<p><b>${cap(fmtLong(vence))}</b></p><p class="body-s">${CLASES[d.clase].dias} días hábiles contados desde el día siguiente a la radicación, sin sábados, domingos ni festivos (${esc(CLASES[d.clase].norma)}).</p></div>
-      ${!anon && d.email && d.notif ? (MCP ? `<label class="check mt-4 cz-real"><input type="checkbox" data-k="real"${d.real ? ' checked' : ''}><span><b>Enviar también correos reales a ${esc(d.email)}</b><br><span class="body-s muted">Salen desde la cuenta de Gmail de quien usa el demo, con el asunto marcado [DEMO]: el acuse ahora y la respuesta cuando se firme. Claude le pedirá permiso la primera vez.</span></span></label>`
-        : '<p class="caption mt-4">El acuse llegará al buzón «Mi correo» de este portal.</p>') : ''}`;
+      ${!anon && d.email && d.notif ? `<p class="caption mt-4">El acuse llegará a ${esc(d.email)} y al buzón «Mi correo» de este portal.</p>` : ''}
+      ${er.envio ? `<div class="recuadro rojo mt-4" role="alert">${rotulo('No se pudo radicar')}<p class="body-s">${esc(er.envio)}</p></div>` : ''}`;
   }
   main.innerHTML = `<section class="cz-hero"><h1>Radique su solicitud ante el IIAP</h1><p>Peticiones, quejas, reclamos, sugerencias y denuncias. Recibirá un número de radicado al instante.</p></section>
     <ol class="cz-steps" aria-label="Pasos">${STEPS.map((t, i) => `<li class="${i === s ? 'on' : i < s ? 'ok' : ''}"${i === s ? ' aria-current="step"' : ''}>${i + 1}. ${t}</li>`).join('')}</ol>
     <form class="cz-card" id="czf" novalidate>${body}
-      <div class="cz-nav">${s > 0 ? '<button type="button" class="btn btn-secondary" id="cz-back">Anterior</button>' : ''}<button class="btn ${s === 3 ? 'btn-accent' : 'btn-primary'}" id="cz-next">${s === 3 ? 'Radicar mi solicitud' : 'Continuar'}</button></div>
+      <div class="cz-nav">${s > 0 ? '<button type="button" class="btn btn-secondary" id="cz-back">Anterior</button>' : ''}<button class="btn ${s === 3 ? 'btn-accent' : 'btn-primary'}" id="cz-next"${cit.sending ? ' disabled aria-busy="true"' : ''}>${s === 3 ? (cit.sending ? 'Radicando…' : 'Radicar mi solicitud') : 'Continuar'}</button></div>
     </form>
     ${s === 0 ? '<p class="caption mt-4" style="text-align:center"><button type="button" class="btn btn-text btn-sm" id="cz-demo">Llenar con un ejemplo</button></p>' : ''}`;
   const form = $('#czf');
@@ -1996,38 +2091,60 @@ function czRadicar(main) {
     cit.errors = e2;
     if (Object.keys(e2).length) { czRadicar(main); const f = $('.err', main) || $('.err-msg', main); if (f) f.focus(); return; }
     if (s < 3) { cit.step++; czRadicar(main); window.scrollTo(0, 0); return; }
-    czSubmit(); render(); window.scrollTo(0, 0);
+    if (cit.sending) return;
+    czSubmit(main).then((ok) => { if (ok) { render(); window.scrollTo(0, 0); } });
   };
 }
-function czSubmit() {
-  const d = cit.d; const anon = d.tipoPersona === 'anonimo'; const fecha = nowISO();
+async function czSubmit(main) {
+  const d = cit.d; const anon = d.tipoPersona === 'anonimo';
   const email = anon ? '' : d.email.trim().toLowerCase();
-  const r = {
-    id: sharedId('E', fecha), tipo: 'E', web: true, fecha, codigo: newCode(), clase: d.clase, canal: CANALES[2],
-    remitente: anon ? { tipoPersona: 'anonimo', nombre: 'Anónimo', docTipo: '', doc: '', email: '', tel: '', dir: '', municipio: '', cargo: '' }
-      : { tipoPersona: d.tipoPersona, nombre: d.nombre.trim(), docTipo: d.docTipo, doc: d.doc.trim(), email, tel: d.tel.trim(), dir: '', municipio: d.municipio.trim(), cargo: '' },
-    asunto: d.asunto.trim(), descripcion: d.descripcion.trim(), folios: 1, anexos: d.archivos.map((a) => `${a.n} (${a.kb} KB)`),
-    dependencia: '', responsable: '', estado: 'radicado', terminoDias: termOf(d.clase), prioridad: 'Normal', trd: trdOf(d.clase), historial: [],
-    prorroga: null, suspension: null, reactivado: null, respuestaId: null, borrador: null, cierre: null,
-    notifElectronica: !anon && d.notif && !!email, correoReal: !!(d.real && MCP && !anon && d.notif && email),
-  };
-  r.vence = computeVence(r);
-  r.historial.push({ f: fecha, a: 'Portal ciudadano', t: 'Radicado de entrada', n: 'Canal: formulario web PQRSD. Radicado por el ciudadano desde el portal en línea.' });
-  db.radicados.push(r);
-  if (r.notifElectronica) mailAcuse(r);
-  mailNuevaWeb(r);
+  let r;
+  if (SB.cli) {
+    cit.sending = true; cit.errors = {}; czRadicar(main);
+    const body = { clase: d.clase, tipoPersona: d.tipoPersona, nombre: d.nombre, docTipo: d.docTipo, doc: d.doc, email, tel: d.tel, municipio: d.municipio, notif: d.notif, habeas: d.habeas, asunto: d.asunto, descripcion: d.descripcion, archivos: d.archivos };
+    let res;
+    try { res = await SB.cli.functions.invoke('radicar', { body }); } catch (e) { res = { error: e }; }
+    cit.sending = false;
+    if (res.error || !res.data || !res.data.radicado) {
+      cit.errors = { envio: await errText(res.error, 'No pudimos radicar su solicitud. Revise su conexión a internet e intente de nuevo.') };
+      czRadicar(main); return false;
+    }
+    mergeDocs('pqrsd', [res.data.radicado]); mergeDocs('correos', res.data.correos || []);
+    r = byId(res.data.radicado.id);
+    if (!r) { cit.errors = { envio: 'La respuesta del servidor no es válida. Intente de nuevo.' }; czRadicar(main); return false; }
+  } else {
+    // Sin base de datos configurada: todo queda en este navegador.
+    const fecha = nowISO();
+    r = {
+      id: sharedId('E', fecha), tipo: 'E', web: true, fecha, codigo: newCode(), clase: d.clase, canal: CANALES[2],
+      remitente: anon ? { tipoPersona: 'anonimo', nombre: 'Anónimo', docTipo: '', doc: '', email: '', tel: '', dir: '', municipio: '', cargo: '' }
+        : { tipoPersona: d.tipoPersona, nombre: d.nombre.trim(), docTipo: d.docTipo, doc: d.doc.trim(), email, tel: d.tel.trim(), dir: '', municipio: d.municipio.trim(), cargo: '' },
+      asunto: d.asunto.trim(), descripcion: d.descripcion.trim(), folios: 1, anexos: d.archivos.map((a) => `${a.n} (${a.kb} KB)`),
+      dependencia: '', responsable: '', estado: 'radicado', terminoDias: termOf(d.clase), prioridad: 'Normal', trd: trdOf(d.clase), historial: [],
+      prorroga: null, suspension: null, reactivado: null, respuestaId: null, borrador: null, cierre: null,
+      notifElectronica: !anon && d.notif && !!email,
+    };
+    r.vence = computeVence(r);
+    r.historial.push({ f: fecha, a: 'Portal ciudadano', t: 'Radicado de entrada', n: 'Canal: formulario web PQRSD. Radicado por el ciudadano desde el portal en línea.' });
+    db.radicados.push(r);
+    if (r.notifElectronica) mailAcuse(r);
+    mailNuevaWeb(r);
+  }
   const st = czGet(); if (email) st.email = email; st.mios = [{ id: r.id, codigo: r.codigo }, ...st.mios.filter((x) => x.id !== r.id)].slice(0, 10); czSet(st);
   czq = { n: r.id, c: r.codigo };
   cit.done = r.id; save();
+  return true;
 }
 function czDone(main, r) {
+  const ac = (db.correos || []).find((m) => m.radicado === r.id && !m.interno && m.real);
+  const acuseOk = !!(ac && ac.real.ok);
   main.innerHTML = `<div class="cz-card cz-done">
     <div class="cz-check" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></div>
     <h1 class="h2">Su solicitud fue radicada</h1><p class="muted">Guarde estos datos para consultar el estado.</p>
     <div class="cz-num"><span>Número de radicado</span><b>${r.id}</b></div>
     <div class="cz-num"><span>Código de verificación</span><b class="mono">${r.codigo}</b></div>
     <dl class="kv cz-sum" style="text-align:left"><dt>Tipo</dt><dd>${esc(CLASES[r.clase].corto)}</dd><dt>Recibida</dt><dd class="normal">${fmtDT(r.fecha)}</dd><dt>Responderemos a más tardar</dt><dd>${cap(fmtLong(r.vence))}</dd></dl>
-    ${r.notifElectronica ? `<div class="recuadro mt-4" style="text-align:left">${rotulo('Revise su correo')}<p class="body-s">Enviamos el acuse de radicación a <b>${esc(r.remitente.email)}</b>${r.correoReal ? '. También sale como correo real por Gmail' : ''}. Cada novedad de su trámite le llegará allí.</p></div>`
+    ${r.notifElectronica ? `<div class="recuadro mt-4" style="text-align:left">${rotulo('Revise su correo')}<p class="body-s">${acuseOk ? `Enviamos el acuse de radicación a <b>${esc(r.remitente.email)}</b>.` : `El acuse de radicación para <b>${esc(r.remitente.email)}</b> está en «Mi correo» de este portal.`} Cada novedad de su trámite le llegará allí.</p></div>`
       : `<div class="recuadro oro mt-4" style="text-align:left">${rotulo('Sin correo de contacto')}<p class="body-s">Consulte el estado y la respuesta en este portal con el número de radicado y el código.</p></div>`}
     <div class="cz-btns">
       ${r.notifElectronica ? `<a class="btn btn-primary" href="#ciudadano-correo">${ICON.mail}Ver el acuse en mi correo</a>` : ''}
@@ -2062,8 +2179,14 @@ function czConsulta(main) {
       <button class="btn btn-primary btn-block">Consultar</button>
       ${st.mios.length ? `<div class="caption mt-4">Radicadas desde este celular: ${st.mios.map((x) => `<button type="button" class="linkish" data-n="${esc(x.id)}" data-c="${esc(x.codigo)}">${esc(x.id)}</button>`).join(' · ')}</div>` : ''}</form>
     ${res}`;
-  $('#czc').onsubmit = (e) => { e.preventDefault(); czq = { n: $('#czc-n').value.trim(), c: $('#czc-c').value.trim() }; czConsulta(main); };
-  $$('[data-n]', main).forEach((b) => b.onclick = () => { czq = { n: b.dataset.n, c: b.dataset.c }; czConsulta(main); });
+  const buscar = async (n, c) => {
+    czq = { n, c };
+    const id = n.trim().toUpperCase();
+    if (SB.cli && /^\d{4}-E-\d{6}$/.test(id)) { const b = $('#czc button.btn-primary', main); if (b) { b.disabled = true; b.textContent = 'Consultando…'; } await fetchCz([{ id, codigo: c.trim().toUpperCase() }]); }
+    czConsulta(main);
+  };
+  $('#czc').onsubmit = (e) => { e.preventDefault(); buscar($('#czc-n').value.trim(), $('#czc-c').value.trim()); };
+  $$('[data-n]', main).forEach((b) => b.onclick = () => buscar(b.dataset.n, b.dataset.c));
   if ($('#cz-resp')) $('#cz-resp').onclick = () => { const s = byId(r.respuestaId); openModal({ title: `Respuesta ${s.id}`, wide: true, body: `<div class="letter-shell">${letterHTML(s)}</div>`, foot: '<button class="btn btn-primary" data-close>Cerrar</button>' }); };
 }
 function czCorreo(main) {
@@ -2089,7 +2212,7 @@ function czCorreo(main) {
     ${list.length ? list.map((x) => `<button class="pm-row${st.leidos.includes(x.id) ? '' : ' unread'}" data-m="${x.id}"><span class="mail-av">IIAP</span><span style="min-width:0"><span class="from">Ventanilla Única IIAP</span><span class="sub">${esc(x.asunto)}</span><span class="snip">${esc(x.cuerpo.replace(/\s+/g, ' ').slice(0, 110))}</span></span><span class="t">${hhmm(x.f)}${x.adjuntos.length ? `<br>${ICON.doc}` : ''}</span></button>`).join('')
       : '<div class="pm-empty">Aún no hay correos del IIAP para esta dirección. Al radicar, el acuse llega aquí en segundos.</div>'}
   </div>
-  <p class="caption mt-4">Es una vista del buzón del ciudadano dentro del demo. ${MCP ? 'Si al radicar eligió los correos reales, también llegan a su correo de verdad.' : ''}</p>`;
+  <p class="caption mt-4">Es la vista del buzón del ciudadano dentro del demo. Cuando el envío real está activo, los mismos correos llegan también a su correo de verdad.</p>`;
   $$('[data-m]', main).forEach((b) => b.onclick = () => { czMsg = b.dataset.m; czCorreo(main); window.scrollTo(0, 0); });
   $('#pm-change').onclick = () => { const x = czGet(); x.email = ''; czSet(x); czMsg = null; czCorreo(main); };
 }
@@ -2150,11 +2273,11 @@ function applyTour() {
 // ======================================================================
 db = load();
 shell();
-window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
+window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); startPoll(); });
 render();
 { let seen = false; try { seen = !!localStorage.getItem(KEY + '-seen'); localStorage.setItem(KEY + '-seen', '1'); } catch (e) { /* ignorar */ } if (!seen && !route().view.startsWith('ciudadano')) setTimeout(startTour, 600); }
 window.addEventListener('storage', (e) => {
-  if (e.key !== KEY || !e.newValue || SH.db) return;
+  if (e.key !== KEY || !e.newValue || SB.staff) return;
   let x; try { x = JSON.parse(e.newValue); } catch (er) { return; }
   if (!x || !x.radicados) return;
   const ids = new Set(db.radicados.map((r) => r.id)); const mids = new Set((db.correos || []).map((m) => m.id));
@@ -2162,5 +2285,5 @@ window.addEventListener('storage', (e) => {
   const u = db.user; db = x; db.user = u;
   announce(nr, nm); safeRender();
 });
-initShared();
+initSB();
 })();
