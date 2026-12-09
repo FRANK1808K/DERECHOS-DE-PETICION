@@ -648,7 +648,11 @@ function toast(msg) {
   t.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f5c300" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>${esc(msg)}`;
   document.body.appendChild(t); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.remove(), 3600);
 }
+const EMBED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+const NO_PRINT = 'La versión en línea del demo no puede imprimir. Abra index.html en el navegador para imprimir en el formato oficial.';
+function doPrint() { if (EMBED) { toast(NO_PRINT); return false; } window.print(); return true; }
 function printHTML(html) {
+  if (EMBED) { toast(NO_PRINT); return; }
   const root = $('#print-root'); root.innerHTML = html;
   document.body.classList.add('printing');
   const done = () => { document.body.classList.remove('printing'); root.innerHTML = ''; window.removeEventListener('afterprint', done); };
@@ -722,7 +726,7 @@ function shell() {
     const exact = db.radicados.find((r) => r.id.toLowerCase() === q.toLowerCase() || r.id.endsWith(q));
     go(exact ? `#/exp/${exact.id}` : `#/bandeja?f=todos&q=${encodeURIComponent(q)}`);
   };
-  $('#reset').onclick = () => { localStorage.removeItem(KEY); db = seed(); wiz = null; shell(); go('#/inicio'); toast('Demo restablecido con los datos de ejemplo'); };
+  $('#reset').onclick = () => { try { localStorage.removeItem(KEY); } catch (e) { /* ignorar */ } db = seed(); wiz = null; shell(); go('#/inicio'); toast('Demo restablecido con los datos de ejemplo'); };
 }
 
 function renderNav(view) {
@@ -1081,6 +1085,12 @@ function downloadCSV(rows, name) {
   const head = ['Radicado', 'Tipo', 'Fecha', 'Clase', 'Remitente/Destinatario', 'Asunto', 'Dependencia', 'Responsable', 'Estado', 'Vence', 'Semáforo', 'Respuesta'];
   const lines = rows.map((r) => [r.id, r.tipo === 'E' ? 'Entrada' : 'Salida', fmtDT(r.fecha), r.clase ? CLASES[r.clase].nombre : '', r.tipo === 'E' ? r.remitente.nombre : r.dest.nombre, r.asunto, depName(r.dependencia), r.responsable ? USERS[r.responsable].nombre : '', r.tipo === 'E' ? estName(r.estado) : 'Enviado', r.vence || '', sem(r).txt, r.respuestaId || r.entradaId || '']);
   const csv = '\ufeff' + [head, ...lines].map((l) => l.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n');
+  if (EMBED) {
+    const txt = csv.slice(1);
+    const ok = () => toast('Tabla copiada: péguela en Excel (la versión en línea no descarga archivos)');
+    try { navigator.clipboard.writeText(txt).then(ok, () => toast('La versión en línea del demo no permite descargar ni copiar el CSV.')); } catch (e) { toast('La versión en línea del demo no permite descargar el CSV.'); }
+    return;
+  }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   toast(`Exportado ${name}`);
@@ -1539,7 +1549,7 @@ function viewReportes(main, rt) {
     </div></div>`;
   $('#r-p').onchange = (e) => go(`#/reportes?p=${e.target.value}`);
   $('#r-csv').onclick = () => downloadCSV(E, `informe-pqrsd-${p}-${ymd(TODAY)}.csv`);
-  $('#r-print').onclick = () => window.print();
+  $('#r-print').onclick = () => doPrint();
 }
 
 // ======================================================================
@@ -1646,5 +1656,5 @@ db = load();
 shell();
 window.addEventListener('hashchange', () => { render(); window.scrollTo(0, 0); });
 render();
-if (!localStorage.getItem(KEY + '-seen')) { try { localStorage.setItem(KEY + '-seen', '1'); } catch (e) { /* ignorar */ } setTimeout(startTour, 600); }
+{ let seen = false; try { seen = !!localStorage.getItem(KEY + '-seen'); localStorage.setItem(KEY + '-seen', '1'); } catch (e) { /* ignorar */ } if (!seen) setTimeout(startTour, 600); }
 })();
